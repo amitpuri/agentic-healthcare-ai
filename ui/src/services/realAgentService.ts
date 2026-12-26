@@ -157,7 +157,7 @@ class RealAgentService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`
+          ...(this.config.apiKey ? { 'X-OpenAI-API-Key': this.config.apiKey } : {})
         },
         body: JSON.stringify(body)
       });
@@ -232,7 +232,7 @@ class RealAgentService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`
+          ...(this.config.apiKey ? { 'X-OpenAI-API-Key': this.config.apiKey } : {})
         },
         body: JSON.stringify({
           agent_id: agentId,
@@ -283,7 +283,7 @@ class RealAgentService {
     try {
       const response = await fetch(`${this.baseUrl}/api/communications`, {
         headers: {
-          'Authorization': `Bearer ${this.config.apiKey}`
+          ...(this.config.apiKey ? { 'X-OpenAI-API-Key': this.config.apiKey } : {})
         }
       });
 
@@ -312,7 +312,7 @@ class RealAgentService {
     try {
       const response = await fetch(`${this.baseUrl}/api/communications/stats`, {
         headers: {
-          'Authorization': `Bearer ${this.config.apiKey}`
+          ...(this.config.apiKey ? { 'X-OpenAI-API-Key': this.config.apiKey } : {})
         }
       });
 
@@ -366,7 +366,7 @@ class RealAgentService {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${this.config.apiKey}`
+            ...(this.config.apiKey ? { 'X-OpenAI-API-Key': this.config.apiKey } : {})
           },
           body: JSON.stringify(pdfRequest)
         });
@@ -403,7 +403,7 @@ class RealAgentService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`
+          ...(this.config.apiKey ? { 'X-OpenAI-API-Key': this.config.apiKey } : {})
         },
         body: JSON.stringify({
           message: request.message,

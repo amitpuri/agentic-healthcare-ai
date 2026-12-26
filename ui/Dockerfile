@@ -37,7 +37,10 @@ FROM nginx:alpine
 COPY --from=build /app/build /usr/share/nginx/html
 
 # Copy nginx configuration
-COPY ui/nginx.conf /etc/nginx/conf.d/default.conf
+# Installed as a template so the official image substitutes INTERNAL_SERVICE_TOKEN at start.
+# The filter keeps nginx's own $variables ($host, $scheme, ...) untouched.
+COPY ui/nginx.conf /etc/nginx/templates/default.conf.template
+ENV NGINX_ENVSUBST_FILTER=INTERNAL_
 
 # Install wget for health checks and set up nginx directories
 RUN apk add --no-cache wget && \
