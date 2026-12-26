@@ -1,4 +1,4 @@
-crewai[tools]==0.51.0
+crewai==0.51.0
 langchain-openai==0.1.8
 python-dotenv==1.0.0
 requests==2.32.4
