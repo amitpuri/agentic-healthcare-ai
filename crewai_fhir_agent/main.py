@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 import uvicorn
 from fastapi import FastAPI, HTTPException, Depends, BackgroundTasks, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -78,8 +78,8 @@ import os
 reports_dir = os.path.join(os.path.dirname(__file__), "reports")
 os.makedirs(reports_dir, exist_ok=True)
 
-# Mount static files for PDF reports
-app.mount("/static/reports", StaticFiles(directory=reports_dir), name="reports")
+# PDF reports contain PHI, so they are served by an authenticated route (below),
+# not a public StaticFiles mount.
 
 # Security
 security = HTTPBearer(auto_error=False)
@@ -155,6 +155,17 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
             headers=UNAUTHORIZED_HEADERS,
         )
     return {"user_id": "healthcare_provider", "role": "physician"}
+
+
+@app.get("/static/reports/{filename}")
+async def download_report(filename: str, current_user: dict = Depends(get_current_user)):
+    """Authenticated download of a generated PDF report."""
+    safe_name = os.path.basename(filename)
+    root = os.path.realpath(reports_dir)
+    path = os.path.realpath(os.path.join(root, safe_name))
+    if safe_name != filename or not path.startswith(root + os.sep) or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Report not found")
+    return FileResponse(path, media_type="application/pdf", filename=safe_name)
 
 
 @app.on_event("startup")

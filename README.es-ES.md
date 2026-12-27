@@ -2,6 +2,8 @@
 
 ![AI Generated](https://img.shields.io/badge/AI-Generated-blueviolet?style=for-the-badge&logo=openai&logoColor=white)
 
+[English](README.md) | **Español**
+
 # Agentes de IA para Salud con Integración FHIR y UI de React
 
 Este repositorio contiene una solución integral de agentes de IA para el sector salud que aprovecha los estándares FHIR (Fast Healthcare Interoperability Resources) con una interfaz de usuario moderna basada en React:
@@ -590,6 +592,13 @@ npm run test
 - [Guías Clínicas](https://www.ahrq.gov/gam/index.html)
 - [Bases de Datos de Interacciones Farmacológicas](https://www.drugs.com/drug_interactions.html)
 - Herramientas de Evaluación de Riesgos
+
+## 🙏 Agradecimientos
+
+Gracias a todas las personas que han contribuido:
+
+- [@farchide](https://github.com/farchide): evaluación conductual y de seguridad en vivo de este despliegue y las correcciones de [#47](https://github.com/amitpuri/agentic-healthcare-ai/pull/47): reparaciones de compilación e instalación, autenticación entre servicios, correcciones de recuperación FHIR y de disponibilidad, y el primer motor de interacciones medicamentosas basado en reglas.
+- [@webbrain-one](https://github.com/webbrain-one): la traducción al español de este README ([#48](https://github.com/amitpuri/agentic-healthcare-ai/pull/48)).
 
 ## 📄 Licencia
 

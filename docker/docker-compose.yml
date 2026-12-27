@@ -186,6 +186,7 @@ services:
     env_file:
       - ../.env
     environment:
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN must be set}
       - REACT_APP_CREWAI_API_URL=http://localhost:8000
       - REACT_APP_AUTOGEN_API_URL=http://localhost:8001
       - REACT_APP_AGENT_BACKEND_URL=http://localhost:8002
