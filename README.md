@@ -591,6 +591,13 @@ npm run test
 - [Drug Interaction Databases](https://www.drugs.com/drug_interactions.html)
 - Risk Assessment Tools
 
+## 🙏 Acknowledgements
+
+Thank you to everyone who has contributed:
+
+- [@farchide](https://github.com/farchide): live behavioural and security assessment of this deployment and the fixes in [#47](https://github.com/amitpuri/agentic-healthcare-ai/pull/47): build and install repairs, service-to-service authentication, FHIR retrieval and availability fixes, and the first rule-based medication-interaction engine.
+- [@webbrain-one](https://github.com/webbrain-one): the Spanish translation of this README ([#48](https://github.com/amitpuri/agentic-healthcare-ai/pull/48)).
+
 ## 📄 License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

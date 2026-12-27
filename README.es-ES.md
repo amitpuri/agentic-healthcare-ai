@@ -593,6 +593,13 @@ npm run test
 - [Bases de Datos de Interacciones Farmacológicas](https://www.drugs.com/drug_interactions.html)
 - Herramientas de Evaluación de Riesgos
 
+## 🙏 Agradecimientos
+
+Gracias a todas las personas que han contribuido:
+
+- [@farchide](https://github.com/farchide): evaluación conductual y de seguridad en vivo de este despliegue y las correcciones de [#47](https://github.com/amitpuri/agentic-healthcare-ai/pull/47): reparaciones de compilación e instalación, autenticación entre servicios, correcciones de recuperación FHIR y de disponibilidad, y el primer motor de interacciones medicamentosas basado en reglas.
+- [@webbrain-one](https://github.com/webbrain-one): la traducción al español de este README ([#48](https://github.com/amitpuri/agentic-healthcare-ai/pull/48)).
+
 ## 📄 Licencia
 
 Este proyecto está licenciado bajo la Licencia MIT - consulte el archivo [LICENSE](LICENSE) para obtener más detalles.
