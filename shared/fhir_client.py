@@ -50,17 +50,17 @@ try:
     JWT_AVAILABLE = True
 except ImportError:
     JWT_AVAILABLE = False
-    # Create dummy modules for fallback
-    class DummyJWT:
+
+    class _UnavailableJWT:
         @staticmethod
         def encode(*args, **kwargs):
-            return "dummy_token"
-        
+            raise RuntimeError("PyJWT is required for JWT encoding")
+
         @staticmethod
         def decode(*args, **kwargs):
-            return {"sub": "dummy_user"}
-    
-    jwt = DummyJWT()
+            raise RuntimeError("PyJWT is required for JWT decoding")
+
+    jwt = _UnavailableJWT()
     serialization = None
     rsa = None
 
@@ -85,9 +85,10 @@ class SMARTAuthenticator:
         
     async def get_well_known_configuration(self) -> Dict[str, Any]:
         """Retrieve SMART configuration from .well-known endpoint"""
+        base = self.config.base_url.rstrip("/") + "/"
         async with httpx.AsyncClient() as client:
             response = await client.get(
-                urljoin(self.config.base_url, ".well-known/smart_configuration"),
+                urljoin(base, ".well-known/smart_configuration"),
                 timeout=self.config.timeout
             )
             response.raise_for_status()
@@ -156,7 +157,8 @@ class FHIRClient:
         params: Optional[Dict] = None
     ) -> Dict[str, Any]:
         """Make authenticated FHIR request with retry logic"""
-        url = urljoin(self.config.base_url, endpoint)
+        base = self.config.base_url.rstrip("/") + "/"
+        url = urljoin(base, endpoint.lstrip("/"))
         headers = await self._get_headers()
         
         for attempt in range(self.config.max_retries):
@@ -172,7 +174,22 @@ class FHIRClient:
                     )
                     response.raise_for_status()
                     return response.json()
-                    
+
+            except httpx.HTTPStatusError as e:
+                status_code = e.response.status_code
+                if status_code == 401 and attempt < self.config.max_retries - 1:
+                    # Force token refresh and retry once on expired bearer token.
+                    self.authenticator.access_token = None
+                    self.authenticator.token_expires_at = None
+                    headers = await self._get_headers()
+                    continue
+                if 400 <= status_code < 500 and status_code != 429:
+                    raise
+                self.logger.warning(f"Request attempt {attempt + 1} failed: {e}")
+                if attempt == self.config.max_retries - 1:
+                    raise
+                await asyncio.sleep(2 ** attempt)
+
             except httpx.HTTPError as e:
                 self.logger.warning(f"Request attempt {attempt + 1} failed: {e}")
                 if attempt == self.config.max_retries - 1:

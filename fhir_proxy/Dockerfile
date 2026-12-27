@@ -15,6 +15,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY shared/service_auth.py .
 COPY fhir_proxy/main.py .
 
+# Run as non-root user
+RUN groupadd -r appuser && useradd -r -g appuser appuser && \
+    chown -R appuser:appuser /app
+USER appuser
+
 # Expose port
 EXPOSE 8003
 

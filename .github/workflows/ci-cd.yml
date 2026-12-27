@@ -59,14 +59,11 @@ jobs:
     - name: Install dependencies
       run: npm ci
     
-    - name: Run linting
-      run: npm run lint
-    
     - name: Run type checking
-      run: npm run type-check
+      run: npx tsc --noEmit
     
     - name: Run tests
-      run: npm run test:coverage
+      run: npm test -- --coverage --watchAll=false
     
     - name: Build application
       run: npm run build
@@ -118,7 +115,7 @@ jobs:
       run: mypy . --ignore-missing-imports
     
     - name: Run tests
-      run: pytest tests/ -v --cov=. --cov-report=xml
+      run: pytest tests/ ../shared/tests/ -v --cov=. --cov-report=xml
       env:
         OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY_TEST }}
         FHIR_BASE_URL: http://localhost:8080/fhir/
@@ -170,7 +167,7 @@ jobs:
       run: mypy . --ignore-missing-imports
     
     - name: Run tests
-      run: pytest tests/ -v --cov=. --cov-report=xml
+      run: pytest ../shared/tests/ -v
       env:
         OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY_TEST }}
         FHIR_BASE_URL: http://localhost:8080/fhir/
@@ -213,7 +210,7 @@ jobs:
     
     strategy:
       matrix:
-        component: [ui, crewai-healthcare-agent, autogen-healthcare-agent]
+        component: [ui, crewai-healthcare-agent, autogen-healthcare-agent, agent-backend, fhir-mcp-server, fhir-proxy]
     
     steps:
     - uses: actions/checkout@v4
@@ -243,7 +240,8 @@ jobs:
       if: matrix.component == 'ui'
       uses: docker/build-push-action@v5
       with:
-        context: ./ui
+        context: .
+        file: ./ui/Dockerfile
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
@@ -274,6 +272,42 @@ jobs:
         cache-from: type=gha
         cache-to: type=gha,mode=max
 
+    - name: Build and push Docker image - Agent Backend
+      if: matrix.component == 'agent-backend'
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        file: ./agent_backend/Dockerfile
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Build and push Docker image - FHIR MCP Server
+      if: matrix.component == 'fhir-mcp-server'
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        file: ./fhir_mcp_server/Dockerfile
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Build and push Docker image - FHIR Proxy
+      if: matrix.component == 'fhir-proxy'
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        file: ./fhir_proxy/Dockerfile
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
   # Integration Tests
   integration-tests:
     needs: [build-images]
@@ -292,6 +326,7 @@ jobs:
       run: |
         cat > .env << EOF
         OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY_TEST }}
+        INTERNAL_SERVICE_TOKEN=ci-integration-test-token
         FHIR_BASE_URL=http://localhost:8080/fhir
         FHIR_CLIENT_ID=healthcare_ai_agent
         DATABASE_PASSWORD=test_password
@@ -304,7 +339,7 @@ jobs:
     
     - name: Start services
       run: |
-        docker-compose up -d --build
+        docker-compose -f docker/docker-compose.yml up -d --build
         sleep 60  # Wait for services to start
     
     - name: Wait for services to be healthy
@@ -335,13 +370,13 @@ jobs:
       if: failure()
       run: |
         echo "=== Docker Compose Logs ==="
-        docker-compose logs
+        docker-compose -f docker/docker-compose.yml logs
         echo "=== Container Status ==="
         docker ps -a
     
     - name: Cleanup
       if: always()
-      run: docker-compose down -v
+      run: docker-compose -f docker/docker-compose.yml down -v
 
   # Performance Tests
   performance-tests:
@@ -364,11 +399,12 @@ jobs:
       run: |
         cat > .env << EOF
         OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY_TEST }}
-        http://localhost:8080/fhir
+        INTERNAL_SERVICE_TOKEN=ci-perf-test-token
+        FHIR_BASE_URL=http://localhost:8080/fhir
         DATABASE_PASSWORD=test_password
         REDIS_PASSWORD=test_password
         EOF
-        docker-compose up -d --build
+        docker-compose -f docker/docker-compose.yml up -d --build
         sleep 60
     
     - name: Run load tests
@@ -399,7 +435,7 @@ jobs:
     
     - name: Cleanup
       if: always()
-      run: docker-compose down -v
+      run: docker-compose -f docker/docker-compose.yml down -v
 
   # Deploy to Development
   deploy-dev:

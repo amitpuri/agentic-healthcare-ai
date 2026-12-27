@@ -493,16 +493,8 @@ const AgentConsole: React.FC = () => {
   useEffect(() => {
     const checkConnectivity = async () => {
       try {
-        const [crewaiResponse, autogenResponse] = await Promise.all([
-          fetch('/api/crewai/health'),
-          fetch('/api/autogen/health')
-        ]);
-        
-        if (crewaiResponse.ok && autogenResponse.ok) {
-          dispatch(setConnected(true));
-        } else {
-          dispatch(setConnected(false));
-        }
+        const response = await fetch('/api/health');
+        dispatch(setConnected(response.ok));
       } catch (error) {
         dispatch(setConnected(false));
       }

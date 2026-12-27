@@ -378,24 +378,24 @@ class PDFAssessmentReportTool(BaseTool):
 class HealthcareAgentManager:
     """Manager for coordinating healthcare AI agents with MCP integration"""
     
-    def __init__(self, openai_api_key: str, fhir_config: FHIRConfig, mcp_url: str = None):
+    def __init__(self, openai_api_key: str, fhir_config: FHIRConfig, mcp_url: str = None,
+                 model: str = "gpt-4", temperature: float = 0.1):
         _ensure_failure_listener()
-        # Handle API key validation - use a placeholder key when testing without credentials
+        # Handle API key validation without mutating process-wide environment variables
         if not openai_api_key or openai_api_key == "demo_key_for_testing":
-            os.environ["OPENAI_API_KEY"] = (
+            resolved_api_key = (
                 "sk-temp_demo_key_for_initialization_12345678901234567890123456789012"
             )
-            resolved_api_key = os.environ["OPENAI_API_KEY"]
         else:
             resolved_api_key = openai_api_key
 
         self.llm = LLM(
-            model="gpt-4",
-            temperature=0.1,
+            model=model or "gpt-4",
+            temperature=temperature if temperature is not None else 0.1,
             api_key=resolved_api_key,
         )
         self.fhir_client = FHIRClient(fhir_config)
-        self.mcp_url = mcp_url or os.getenv('REACT_APP_FHIR_MCP_URL', 'http://localhost:8004')
+        self.mcp_url = mcp_url or os.getenv('FHIR_MCP_URL') or os.getenv('REACT_APP_FHIR_MCP_URL', 'http://localhost:8004')
         self.fhir_tools = FHIRToolsForAgents(self.mcp_url)
         
         # Initialize enhanced MCP-based tools

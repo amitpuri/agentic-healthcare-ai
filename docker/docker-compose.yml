@@ -16,6 +16,8 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN must be set}
       - FHIR_SERVER_URL=http://hapi-fhir:8080/fhir
+      - FHIR_MCP_URL=http://fhir-mcp-server:8004
+      - FHIR_PROXY_URL=http://fhir-proxy:8003/fhir
       - FHIR_AUTH_TOKEN=${FHIR_AUTH_TOKEN:-}
       - WEBHOOK_URL=${WEBHOOK_URL:-}
       - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/healthcare_ai}
@@ -32,8 +34,8 @@ services:
     volumes:
       - ./volumes/agent-logs:/app/logs
       - ./volumes/agent-data:/app/data
-      - ../autogen_fhir_agent:/app/autogen_fhir_agent
-      - ../crewai_fhir_agent:/app/crewai_fhir_agent
+      - ../autogen_fhir_agent:/app/autogen_fhir_agent:ro
+      - ../crewai_fhir_agent:/app/crewai_fhir_agent:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8002/api/health"]
@@ -174,11 +176,10 @@ services:
       context: ..
       dockerfile: ui/Dockerfile
       args:
-        - REACT_APP_AGENT_BACKEND_URL=${REACT_APP_AGENT_BACKEND_URL:-http://localhost:8002}
-        - REACT_APP_FHIR_PROXY_URL=${REACT_APP_FHIR_PROXY_URL:-http://localhost:8003}
-        - REACT_APP_FHIR_MCP_URL=${REACT_APP_FHIR_MCP_URL:-http://localhost:8004}
+        - REACT_APP_AGENT_BACKEND_URL=${REACT_APP_AGENT_BACKEND_URL:-/api}
+        - REACT_APP_FHIR_PROXY_URL=${REACT_APP_FHIR_PROXY_URL:-/api/fhir-proxy}
+        - REACT_APP_FHIR_MCP_URL=${REACT_APP_FHIR_MCP_URL:-/api/mcp}
         - REACT_APP_ENVIRONMENT=${REACT_APP_ENVIRONMENT:-docker}
-        - REACT_APP_OPENAI_API_KEY=${OPENAI_API_KEY}
     image: healthcare-ai/healthcare-ui:latest
     container_name: healthcare-ui
     ports:
@@ -189,9 +190,9 @@ services:
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN must be set}
       - REACT_APP_CREWAI_API_URL=http://localhost:8000
       - REACT_APP_AUTOGEN_API_URL=http://localhost:8001
-      - REACT_APP_AGENT_BACKEND_URL=http://localhost:8002
-      - REACT_APP_FHIR_PROXY_URL=http://localhost:8003
-      - REACT_APP_FHIR_MCP_URL=http://localhost:8004
+      - REACT_APP_AGENT_BACKEND_URL=/api
+      - REACT_APP_FHIR_PROXY_URL=/api/fhir-proxy
+      - REACT_APP_FHIR_MCP_URL=/api/mcp
       - REACT_APP_ENVIRONMENT=docker
     depends_on:
       - crewai-healthcare-agent
@@ -269,7 +270,7 @@ services:
       - healthcare-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD:-redis} redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5

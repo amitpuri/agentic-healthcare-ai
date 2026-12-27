@@ -50,6 +50,11 @@ spec:
             configMapKeyRef:
               name: healthcare-ai-config
               key: NODE_ENV
+        - name: INTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: healthcare-ai-secrets
+              key: INTERNAL_SERVICE_TOKEN
         # Service URLs - Using new dynamic URLs
         - name: REACT_APP_FHIR_MCP_URL
           valueFrom:

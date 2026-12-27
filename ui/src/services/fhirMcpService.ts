@@ -33,14 +33,8 @@ class FHIRMcpService {
         }
         
         if (settings.fhirMcpUrl) {
-          // Ensure the URL ends with /rpc for proper endpoint
-          let mcpUrl = settings.fhirMcpUrl;
-          if (!mcpUrl.endsWith('/rpc')) {
-            mcpUrl = mcpUrl.replace(/\/(sse|mcp)\/?$/, '/rpc');
-            if (!mcpUrl.endsWith('/rpc')) {
-              mcpUrl = mcpUrl.replace(/\/$/, '') + '/rpc';
-            }
-          }
+          // Normalize trailing slash; MCP server serves JSON-RPC at the root path (or /api/mcp via nginx).
+          const mcpUrl = settings.fhirMcpUrl.replace(/\/rpc\/?$/, '').replace(/\/$/, '') || '/api/mcp';
           fhirService.updateMcpUrl(mcpUrl);
         }
         

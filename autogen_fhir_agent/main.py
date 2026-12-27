@@ -43,8 +43,14 @@ except ImportError as e:
     
     class ClinicalAssessment:
         pass
+from datetime import datetime
 from agents import HealthcareAutogenSystem
-from service_auth import UNAUTHORIZED_DETAIL, UNAUTHORIZED_HEADERS, token_is_valid
+from service_auth import (
+    UNAUTHORIZED_DETAIL,
+    UNAUTHORIZED_HEADERS,
+    get_cors_origins,
+    token_is_valid,
+)
 
 # Load environment variables
 load_dotenv()
@@ -66,10 +72,10 @@ app = FastAPI(
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure appropriately for production
+    allow_origins=get_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-OpenAI-API-Key"],
 )
 
 # Create reports directory if it doesn't exist
@@ -273,7 +279,7 @@ async def health_check():
     """Health check endpoint"""
     return {
         "status": "healthy",
-        "timestamp": "2024-01-01T00:00:00Z",
+        "timestamp": datetime.now().isoformat(),
         "services": {
             "fhir_client": "connected",
             "autogen_agents": "ready",
@@ -322,10 +328,7 @@ async def start_comprehensive_conversation(
         
     except Exception as e:
         raise_if_quota_exhausted(e)
-        import traceback
-        error_details = traceback.format_exc()
         logger.error(f"Comprehensive conversation failed for patient {request.patient_id}: {e}")
-        logger.error(f"Full error traceback: {error_details}")
         raise HTTPException(status_code=500, detail=f"Conversation failed: {str(e)}")
 
 
@@ -424,7 +427,8 @@ async def get_patient_summary(
         patient_data = json.loads(patient_data_str)
         
         if "error" in patient_data:
-            raise HTTPException(status_code=500, detail=patient_data["error"])
+            status_code = 404 if patient_data.get("data_available") is False else 503
+            raise HTTPException(status_code=status_code, detail=patient_data["error"])
         
         return {
             "patient_id": patient_id,
@@ -441,6 +445,8 @@ async def get_patient_summary(
             "lab_results": patient_data.get("lab_results", [])[:5]   # Most recent 5
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to retrieve patient summary for {patient_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to retrieve patient data: {str(e)}")
@@ -599,7 +605,7 @@ async def generate_assessment_pdf(
         from fhir_tools import FHIRToolsForAgents
         
         # Configure MCP URL (this should match the FHIR MCP server)
-        mcp_url = os.getenv("FHIR_MCP_URL", "http://localhost:8003")
+        mcp_url = os.getenv("FHIR_MCP_URL", "http://localhost:8004")
         fhir_tools = FHIRToolsForAgents(mcp_url=mcp_url)
         
         # generate_assessment_pdf takes no conversation_data argument; passing it
@@ -728,10 +734,7 @@ async def run_comprehensive_conversation_compat(
         )
         
     except Exception as e:
-        import traceback
-        error_details = traceback.format_exc()
         logger.error(f"Comprehensive conversation failed for patient {request.patient_id}: {e}")
-        logger.error(f"Full error traceback: {error_details}")
         
         # Track the error with detailed analysis
         if comm_id:

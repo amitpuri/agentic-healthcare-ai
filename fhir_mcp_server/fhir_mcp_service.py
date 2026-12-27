@@ -22,7 +22,12 @@ from starlette.requests import Request
 import uvicorn
 import httpx
 
-from service_auth import UNAUTHORIZED_DETAIL, UNAUTHORIZED_HEADERS, token_is_valid
+from service_auth import (
+    UNAUTHORIZED_DETAIL,
+    UNAUTHORIZED_HEADERS,
+    get_cors_origins,
+    token_is_valid,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,15 +71,7 @@ async def create_fhir_client() -> AsyncFHIRClient:
         client_kwargs["authorization"] = f"Bearer {FHIR_ACCESS_TOKEN}"
     
     try:
-        client = AsyncFHIRClient(**client_kwargs)
-        # Test the connection with a simple capability statement request
-        try:
-            await client.resources("CapabilityStatement").search().fetch()
-            logger.info(f"Successfully connected to FHIR server: {FHIR_BASE_URL}")
-            return client
-        except Exception as test_ex:
-            logger.warning(f"Connection test failed, but client created: {test_ex}")
-            return client
+        return AsyncFHIRClient(**client_kwargs)
     except Exception as ex:
         logger.warning(f"Failed to create FHIR client for {FHIR_BASE_URL}: {ex}")
         return None
@@ -188,6 +185,39 @@ async def handle_tools_list(params: Dict[str, Any]) -> Dict[str, Any]:
                 }
             },
             {
+                "name": "get_encounter_details",
+                "description": "Get encounter details and linked observations for an encounter ID",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "encounter_id": {
+                            "type": "string",
+                            "description": "FHIR Encounter ID"
+                        }
+                    },
+                    "required": ["encounter_id"]
+                }
+            },
+            {
+                "name": "get_vital_signs_analysis",
+                "description": "Get recent vital sign observations for a patient",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "patient_id": {
+                            "type": "string",
+                            "description": "Patient identifier"
+                        },
+                        "days": {
+                            "type": "integer",
+                            "description": "Lookback window in days",
+                            "default": 30
+                        }
+                    },
+                    "required": ["patient_id"]
+                }
+            },
+            {
                 "name": "read",
                 "description": "Read a specific FHIR resource by ID",
                 "inputSchema": {
@@ -219,6 +249,10 @@ async def handle_tools_call(params: Dict[str, Any]) -> Dict[str, Any]:
         return await get_tool_config(arguments.get("toolUse", "fhir"))
     elif tool_name == "get_patient_comprehensive_data":
         return await get_patient_comprehensive_data(arguments.get("patient_id"))
+    elif tool_name == "get_encounter_details":
+        return await get_encounter_details(arguments.get("encounter_id"))
+    elif tool_name == "get_vital_signs_analysis":
+        return await get_vital_signs_analysis(arguments.get("patient_id"), arguments.get("days", 30))
     elif tool_name == "search":
         return await search(arguments.get("type"), arguments.get("searchParam", {}), arguments.get("format", "mcp"))
     elif tool_name == "read":
@@ -432,6 +466,38 @@ Status: Successfully retrieved patient data from FHIR server"""
                 }
             ]
         }
+
+
+async def get_encounter_details(encounter_id: str) -> Dict[str, Any]:
+    """Retrieve an Encounter resource and its observations."""
+    if not encounter_id:
+        return {"error": "encounter_id is required"}
+    encounter = await read("Encounter", encounter_id, format="fhir")
+    observations = await search(
+        "Observation", {"encounter": f"Encounter/{encounter_id}"}, format="fhir"
+    )
+    return {
+        "encounter": encounter,
+        "observations": observations.get("entry", []) if isinstance(observations, dict) else [],
+    }
+
+
+async def get_vital_signs_analysis(patient_id: str, days: int = 30) -> Dict[str, Any]:
+    """Retrieve vital signs observations for a patient."""
+    if not patient_id:
+        return {"error": "patient_id is required"}
+    bundle = await search(
+        "Observation",
+        {"patient": f"Patient/{patient_id}", "category": "vital-signs", "_count": "50"},
+        format="fhir",
+    )
+    entries = bundle.get("entry", []) if isinstance(bundle, dict) else []
+    return {
+        "patient_id": patient_id,
+        "lookback_days": days,
+        "vital_signs_count": len(entries),
+        "observations": [e.get("resource", e) for e in entries],
+    }
 
 async def search(type: str, searchParam: Dict[str, str], format: str = "mcp") -> Dict[str, Any]:
     """Search for resources based on criteria"""
@@ -793,17 +859,17 @@ Status: Successfully retrieved {type} from FHIR server"""
             # Handle SSL and connection errors in FHIR format
             if "SSL" in str(ex) or "certificate" in str(ex).lower():
                 return await get_operation_outcome_error(
-                    "ssl_error", 
+                    "ssl_error",
                     f"SSL certificate verification failed when connecting to {FHIR_BASE_URL}. Please check your SSL configuration."
                 )
-        elif "Cannot connect to host" in str(ex):
+            elif "Cannot connect to host" in str(ex):
                 return await get_operation_outcome_error(
-                    "connection", 
+                    "connection",
                     f"Cannot connect to FHIR server {FHIR_BASE_URL}. Please check your network connection and server availability."
                 )
-        else:
+            else:
                 return await get_operation_outcome_error("exception", f"Read failed for {type}/{id}: {str(ex)}")
-        
+
         return {
             "content": [
                 {
@@ -814,13 +880,22 @@ Status: Successfully retrieved {type} from FHIR server"""
         }
 
 # HTTP Route Handlers
-async def mcp_endpoint(request: Request) -> JSONResponse:
-    """Main MCP endpoint that handles all MCP protocol methods"""
+def _cors_headers(request: Request) -> Dict[str, str]:
+    origin = request.headers.get("origin", "")
+    allowed = get_cors_origins()
     headers = {
-        "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, Authorization",
     }
+    if origin in allowed:
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Vary"] = "Origin"
+    return headers
+
+
+async def mcp_endpoint(request: Request) -> JSONResponse:
+    """Main MCP endpoint that handles all MCP protocol methods"""
+    headers = _cors_headers(request)
     
     if request.method == "OPTIONS":
         return JSONResponse({"message": "OK"}, headers=headers)
@@ -874,11 +949,7 @@ async def mcp_endpoint(request: Request) -> JSONResponse:
 
 async def health_check(request: Request) -> JSONResponse:
     """Health check endpoint"""
-    headers = {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    }
+    headers = _cors_headers(request)
     
     if request.method == "OPTIONS":
         return JSONResponse({"message": "OK"}, headers=headers)
@@ -892,11 +963,7 @@ async def health_check(request: Request) -> JSONResponse:
 
 async def info_endpoint(request: Request) -> JSONResponse:
     """Info endpoint"""
-    headers = {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    }
+    headers = _cors_headers(request)
     
     if request.method == "OPTIONS":
         return JSONResponse({"message": "OK"}, headers=headers)
@@ -920,10 +987,10 @@ def create_app() -> Starlette:
     # Define CORS middleware
     cors_middleware = Middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=get_cors_origins(),
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["*"],
+        allow_headers=["Authorization", "Content-Type", "Accept"],
     )
     
     # Create routes

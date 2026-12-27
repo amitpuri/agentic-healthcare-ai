@@ -12,6 +12,7 @@ services:
       - "8000:8002"
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN must be set}
       - FHIR_SERVER_URL=${FHIR_SERVER_URL:-http://localhost:8080/fhir}
       - FHIR_AUTH_TOKEN=${FHIR_AUTH_TOKEN}
       - WEBHOOK_URL=${WEBHOOK_URL}

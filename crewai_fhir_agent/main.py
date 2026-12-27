@@ -45,7 +45,12 @@ except ImportError as e:
     class ClinicalAssessment:
         pass
 from agents import HealthcareAgentManager, LLMQuotaExhausted, kickoff, serialize_crew_output
-from service_auth import UNAUTHORIZED_DETAIL, UNAUTHORIZED_HEADERS, token_is_valid
+from service_auth import (
+    UNAUTHORIZED_DETAIL,
+    UNAUTHORIZED_HEADERS,
+    get_cors_origins,
+    token_is_valid,
+)
 
 # Load environment variables
 load_dotenv()
@@ -67,10 +72,10 @@ app = FastAPI(
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure appropriately for production
+    allow_origins=get_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-OpenAI-API-Key"],
 )
 
 # Create reports directory if it doesn't exist
@@ -217,7 +222,7 @@ async def health_check():
     """Health check endpoint"""
     return {
         "status": "healthy",
-        "timestamp": "2024-01-01T00:00:00Z",
+        "timestamp": datetime.now().isoformat(),
         "services": {
             "fhir_client": "connected",
             "ai_agents": "ready",
@@ -433,7 +438,7 @@ async def generate_assessment_pdf(
         from fhir_tools import FHIRToolsForAgents
         
         # Configure MCP URL (this should match the FHIR MCP server)
-        mcp_url = os.getenv("FHIR_MCP_URL", "http://localhost:8003")
+        mcp_url = os.getenv("FHIR_MCP_URL", "http://localhost:8004")
         fhir_tools = FHIRToolsForAgents(mcp_url=mcp_url)
         
         # Generate the PDF using the FHIR tools
@@ -566,14 +571,11 @@ async def run_comprehensive_assessment_compat(
                 response_time_ms=int((time.time() - start_time) * 1000),
                 error_message=str(e),
                 error_type=e.error_code,
-                error_code=e.error_code,
+                error_code=429,
             )
         return llm_unavailable_response(e)
     except Exception as e:
-        import traceback
-        error_details = traceback.format_exc()
         logger.error(f"Comprehensive assessment failed for patient {request.patient_id}: {e}")
-        logger.error(f"Full error traceback: {error_details}")
         
         # Track the error with detailed analysis
         if comm_id:

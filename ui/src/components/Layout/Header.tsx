@@ -38,23 +38,13 @@ const Header: React.FC = () => {
 
   const busyAgents = activeAgents.filter(agent => agent.status === 'busy').length;
 
-  // Mock notifications data
-  const notifications = [
-    {
-      id: 1,
-      type: 'success',
-      title: 'Patient Assessment Complete',
-      message: 'Assessment for Patient ID 597173 has been completed successfully.',
-      time: '5 minutes ago'
-    },
-    {
-      id: 2,
-      type: 'warning',
-      title: 'FHIR Connection Warning',
-      message: 'FHIR server response time is elevated. Consider checking connectivity.',
-      time: '15 minutes ago'
-    }
-  ];
+  const notifications: Array<{
+    id: number;
+    type: string;
+    title: string;
+    message: string;
+    time: string;
+  }> = [];
 
   const handleNotificationClick = (event: React.MouseEvent<HTMLElement>) => {
     setNotificationAnchorEl(event.currentTarget);

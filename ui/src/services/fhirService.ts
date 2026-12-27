@@ -115,19 +115,13 @@ class FHIRService {
   private serverPort: number = 6277;
 
   constructor() {
-    // Get network configuration
-    const networkHost = process.env.REACT_APP_NETWORK_HOST || 'localhost';
-    const networkProtocol = process.env.REACT_APP_NETWORK_PROTOCOL || 'http';
+    // Default to same-origin nginx proxy routes so browser requests never need internal tokens.
+    this.proxyUrl = process.env.REACT_APP_FHIR_PROXY_URL || '/api/fhir-proxy';
+    this.mcpUrl = (process.env.REACT_APP_FHIR_MCP_URL || '/api/mcp').replace(/\/rpc\/?$/, '');
     
-    // Get FHIR proxy URL from environment or generate from network config
-    this.proxyUrl = process.env.REACT_APP_FHIR_PROXY_URL || `${networkProtocol}://${networkHost}:8003`;
-    
-    // Get FHIR MCP URL from environment or generate from network config  
-    this.mcpUrl = process.env.REACT_APP_FHIR_MCP_URL || `${networkProtocol}://${networkHost}:8004`;
-    
-    // Get FHIR server URL from saved settings, environment, or use default
+    // Optional explicit FHIR server URL override stored in settings
     const savedFhirUrl = localStorage.getItem('REACT_APP_FHIR_BASE_URL');
-    this.fhirServerUrl = savedFhirUrl || process.env.REACT_APP_FHIR_BASE_URL || 'http://localhost:8080/fhir';
+    this.fhirServerUrl = savedFhirUrl || process.env.REACT_APP_FHIR_BASE_URL || '';
     
     // Check if MCP should be used (can be toggled in settings)
     // Default to true if not explicitly set to false
@@ -259,12 +253,24 @@ class FHIRService {
     }
   }
 
+  private buildUrl(base: string, path: string): URL {
+    const cleanBase = base.replace(/\/$/, '');
+    const cleanPath = path.startsWith('/') ? path : `/${path}`;
+    if (cleanBase.startsWith('http://') || cleanBase.startsWith('https://')) {
+      return new URL(`${cleanBase}${cleanPath}`);
+    }
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+    return new URL(`${cleanBase}${cleanPath}`, origin);
+  }
+
   private async makeProxyRequest(endpoint: string, params?: Record<string, string>): Promise<any> {
     // Use proxy URL with FHIR endpoint
-    const url = new URL(`/fhir/${endpoint}`, this.proxyUrl);
+    const url = this.buildUrl(this.proxyUrl, `/fhir/${endpoint}`);
     
-    // Add fhir_url parameter to tell proxy which FHIR server to use
-    url.searchParams.append('fhir_url', this.fhirServerUrl);
+    // Only forward fhir_url when explicitly overridden
+    if (this.fhirServerUrl) {
+      url.searchParams.append('fhir_url', this.fhirServerUrl);
+    }
     
     if (params) {
       Object.entries(params).forEach(([key, value]) => {
@@ -350,8 +356,10 @@ class FHIRService {
       controller.abort();
     }, this.mcpRequestMaxTotalTimeout);
 
+    const targetUrl = this.mcpUrl.endsWith('/') ? this.mcpUrl : `${this.mcpUrl}/`;
+
     try {
-      const response = await fetch(this.mcpUrl, {
+      const response = await fetch(targetUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -466,11 +474,6 @@ class FHIRService {
         vital_signs: this.extractVitalSigns(observations),
         allergies: this.extractAllergies(conditions),
         recent_visits: [], // This would require Encounter resources
-        risk_scores: {
-          cardiovascular: Math.random() * 0.5, // Placeholder - would calculate from real data
-          diabetes: Math.random() * 0.3,
-          fall_risk: Math.random() * 0.2,
-        },
       };
     } catch (error) {
       console.error(`Failed to get comprehensive data for patient ${patientId}:`, error);
@@ -683,8 +686,7 @@ class FHIRService {
       if (this.useMcp) {
         // Test MCP server health first
         let healthData: any = {};
-        // Extract base URL from MCP URL (remove /rpc suffix for health check)
-        const baseUrl = this.mcpUrl.replace('/rpc', '');
+        const baseUrl = this.mcpUrl.replace(/\/rpc\/?$/, '').replace(/\/$/, '');
         try {
           const healthResponse = await fetch(`${baseUrl}/health`, {
             method: 'GET',
@@ -696,13 +698,13 @@ class FHIRService {
           }
           
           healthData = await healthResponse.json();
-          console.log('MCP Server Health:', healthData);
         } catch (healthError) {
           throw new Error(`MCP server unavailable at ${baseUrl}/health: ${healthError instanceof Error ? healthError.message : 'Unknown error'}`);
         }
 
         // Test FHIR capabilities through MCP
-        const capabilities = await this.sendMcpRequest('get_capabilities', {});
+        const capabilitiesResponse = await this.sendMcpRequest('get_capabilities', {});
+        const capabilities = capabilitiesResponse?.capabilities || capabilitiesResponse;
         
         const softwareName = capabilities?.software?.name || healthData?.service || 'FHIR Server via MCP';
         const fhirVersion = capabilities?.fhirVersion || 'R4';
@@ -721,8 +723,10 @@ class FHIRService {
         };
       } else {
         // Use proxy's test connection endpoint
-        const url = new URL('/fhir/test-connection', this.proxyUrl);
-        url.searchParams.append('fhir_url', this.fhirServerUrl);
+        const url = this.buildUrl(this.proxyUrl, '/fhir/test-connection');
+        if (this.fhirServerUrl) {
+          url.searchParams.append('fhir_url', this.fhirServerUrl);
+        }
         
         const response = await fetch(url.toString(), {
           method: 'GET',

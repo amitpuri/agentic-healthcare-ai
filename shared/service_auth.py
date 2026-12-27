@@ -7,13 +7,29 @@ identity: it gates PHI-bearing endpoints so they are not anonymously readable.
 
 import hmac
 import os
-from typing import Optional
+from typing import List, Optional
 
 TOKEN_ENV_VAR = "INTERNAL_SERVICE_TOKEN"
+DEFAULT_CORS_ORIGINS = [
+    "http://localhost:3030",
+    "http://127.0.0.1:3030",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
 
 
 def get_expected_token() -> str:
     return os.getenv(TOKEN_ENV_VAR, "").strip()
+
+
+def get_cors_origins() -> List[str]:
+    """Return allowed CORS origins from ALLOWED_ORIGINS, never wildcard with credentials."""
+    raw = os.getenv("ALLOWED_ORIGINS", "").strip()
+    if raw:
+        origins = [origin.strip() for origin in raw.split(",") if origin.strip() and origin.strip() != "*"]
+        if origins:
+            return origins
+    return list(DEFAULT_CORS_ORIGINS)
 
 
 def token_is_valid(authorization_header: Optional[str]) -> bool:
