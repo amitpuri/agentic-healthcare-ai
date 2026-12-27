@@ -2,6 +2,8 @@
 
 ![AI Generated](https://img.shields.io/badge/AI-Generated-blueviolet?style=for-the-badge&logo=openai&logoColor=white)
 
+[English](README.md) | **Español**
+
 # Agentes de IA para Salud con Integración FHIR y UI de React
 
 Este repositorio contiene una solución integral de agentes de IA para el sector salud que aprovecha los estándares FHIR (Fast Healthcare Interoperability Resources) con una interfaz de usuario moderna basada en React:
