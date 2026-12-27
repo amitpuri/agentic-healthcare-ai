@@ -22,6 +22,18 @@ DRUG_CLASSES: Dict[str, Set[str]] = {
         "telmisartan", "azilsartan", "eprosartan",
     },
     "direct_renin_inhibitor": {"aliskiren"},
+    "arni": {"sacubitril"},
+    "trimethoprim": {"trimethoprim", "co-trimoxazole"},
+    "vitamin_k_antagonist": {"warfarin"},
+    "inr_potentiator": {
+        "amiodarone", "metronidazole", "ciprofloxacin", "levofloxacin",
+        "fluconazole", "trimethoprim", "co-trimoxazole", "clarithromycin",
+        "erythromycin",
+    },
+    "pde5_inhibitor": {"sildenafil", "tadalafil", "vardenafil"},
+    "nitrate": {
+        "nitroglycerin", "isosorbide mononitrate", "isosorbide dinitrate",
+    },
     "potassium_sparing_diuretic": {
         "spironolactone", "eplerenone", "amiloride", "triamterene",
     },
@@ -104,6 +116,12 @@ CLASS_LABELS: Dict[str, str] = {
     "ace_inhibitor": "ACE inhibitor",
     "arb": "angiotensin receptor blocker",
     "direct_renin_inhibitor": "direct renin inhibitor",
+    "arni": "angiotensin receptor-neprilysin inhibitor",
+    "trimethoprim": "trimethoprim-containing antibiotic",
+    "vitamin_k_antagonist": "vitamin K antagonist",
+    "inr_potentiator": "INR-potentiating drug",
+    "pde5_inhibitor": "PDE5 inhibitor",
+    "nitrate": "nitrate",
     "potassium_sparing_diuretic": "potassium-sparing diuretic",
     "potassium_supplement": "potassium supplement",
     "loop_diuretic": "loop diuretic",
@@ -296,6 +314,51 @@ INTERACTION_RULES: List[Dict[str, Any]] = [
                       "doses and consider take-home naloxone.",
         "monitoring": ["Sedation level", "Respiratory rate", "Oxygen saturation"],
     },
+    {
+        "id": "ace-inhibitor-arni",
+        "name": "ACE inhibitor + sacubitril/valsartan",
+        "severity": "contraindicated",
+        "groups": [{"ace_inhibitor"}, {"arni"}],
+        "effect": "Concomitant use raises the risk of angioedema.",
+        "management": "Do not co-administer. Allow a 36-hour washout after the last "
+                      "ACE inhibitor dose before starting sacubitril/valsartan.",
+        "monitoring": ["Do not initiate; escalate to the prescriber immediately"],
+    },
+    {
+        "id": "raas-trimethoprim",
+        "name": "RAAS blocker + trimethoprim",
+        "severity": "major",
+        "groups": [RAAS_BLOCKERS, {"trimethoprim"}],
+        "effect": "Trimethoprim blocks distal sodium channels like amiloride; with RAAS "
+                  "blockade this causes severe hyperkalemia, especially in older "
+                  "patients and those with CKD.",
+        "management": "Prefer an alternative antibiotic; if unavoidable, check "
+                      "potassium within a week.",
+        "monitoring": ["Serum potassium", "Serum creatinine / eGFR"],
+    },
+    {
+        "id": "warfarin-inr-potentiator",
+        "name": "Warfarin + INR-potentiating drug",
+        "severity": "major",
+        "groups": [{"vitamin_k_antagonist"}, {"inr_potentiator"}],
+        "effect": "Inhibited warfarin metabolism and/or displacement markedly raises INR "
+                  "and bleeding risk (amiodarone, metronidazole, fluoroquinolones, "
+                  "azoles, macrolides, trimethoprim-sulfamethoxazole).",
+        "management": "Prefer an alternative; if unavoidable, reduce the warfarin dose "
+                      "pre-emptively and recheck INR within 3-5 days.",
+        "monitoring": ["INR within 3-5 days", "Signs of bleeding"],
+    },
+    {
+        "id": "nitrate-pde5-inhibitor",
+        "name": "Nitrate + PDE5 inhibitor",
+        "severity": "contraindicated",
+        "groups": [{"nitrate"}, {"pde5_inhibitor"}],
+        "effect": "Profound, potentially fatal hypotension.",
+        "management": "Do not co-administer; observe the labelled interval after the "
+                      "PDE5 inhibitor (24 h sildenafil/vardenafil, 48 h tadalafil) "
+                      "before any nitrate.",
+        "monitoring": ["Do not initiate; escalate to the prescriber immediately"],
+    },
 ]
 
 # Classes where two concurrent agents constitute therapeutic duplication rather
@@ -308,25 +371,120 @@ DUPLICATE_THERAPY_CLASSES = {
 
 SEVERITY_ORDER = {"contraindicated": 0, "major": 1, "moderate": 2, "minor": 3}
 
-_DRUG_PATTERNS = [
-    (name, re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE))
-    for name in sorted({drug for drugs in DRUG_CLASSES.values() for drug in drugs})
+# Brand/alias names commonly found in charts -> generic ingredient(s).
+BRAND_ALIASES: Dict[str, List[str]] = {
+    "coumadin": ["warfarin"], "jantoven": ["warfarin"],
+    "advil": ["ibuprofen"], "motrin": ["ibuprofen"], "aleve": ["naproxen"],
+    "naprosyn": ["naproxen"], "celebrex": ["celecoxib"], "voltaren": ["diclofenac"],
+    "plavix": ["clopidogrel"], "brilinta": ["ticagrelor"],
+    "xarelto": ["rivaroxaban"], "eliquis": ["apixaban"], "lovenox": ["enoxaparin"],
+    "lipitor": ["atorvastatin"], "zocor": ["simvastatin"], "crestor": ["rosuvastatin"],
+    "prozac": ["fluoxetine"], "zoloft": ["sertraline"], "lexapro": ["escitalopram"],
+    "celexa": ["citalopram"], "paxil": ["paroxetine"], "cymbalta": ["duloxetine"],
+    "effexor": ["venlafaxine"], "ultram": ["tramadol"], "xanax": ["alprazolam"],
+    "valium": ["diazepam"], "ativan": ["lorazepam"], "klonopin": ["clonazepam"],
+    "imitrex": ["sumatriptan"], "lasix": ["furosemide"],
+    "aldactone": ["spironolactone"], "zestril": ["lisinopril"],
+    "prinivil": ["lisinopril"], "vasotec": ["enalapril"], "cozaar": ["losartan"],
+    "diovan": ["valsartan"], "entresto": ["sacubitril", "valsartan"],
+    "lopressor": ["metoprolol"], "toprol": ["metoprolol"], "coreg": ["carvedilol"],
+    "bactrim": ["trimethoprim"], "septra": ["trimethoprim"],
+    "tmp-smx": ["trimethoprim"], "tmp/smx": ["trimethoprim"],
+    "cordarone": ["amiodarone"], "pacerone": ["amiodarone"],
+    "viagra": ["sildenafil"], "cialis": ["tadalafil"], "nitrostat": ["nitroglycerin"],
+    "flagyl": ["metronidazole"], "cipro": ["ciprofloxacin"],
+    "diflucan": ["fluconazole"], "biaxin": ["clarithromycin"],
+}
+
+_NAME_PATTERNS = [
+    (name, re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE))
+    for name in sorted(
+        {drug for drugs in DRUG_CLASSES.values() for drug in drugs} | set(BRAND_ALIASES),
+        key=len, reverse=True,
+    )
 ]
+
+# --- Context handling --------------------------------------------------------
+# Free text mentions a drug for many reasons other than "the patient takes it":
+# allergy lists, discontinued therapy, history. Counting those as active therapy
+# produces false alarms; the cues below remove them and report what was excluded.
+
+_CLAUSE_BREAK = re.compile(r"(?<!\d)\.(?!\d)|[;\n]")
+_ALLERGY_CUE = re.compile(
+    r"\b(allerg\w*|intoleran\w*|adverse reactions?|reaction to|anaphyla\w* to)\b", re.I)
+_ALLERGY_SCOPE_END = re.compile(
+    r"\b(current|currently|medications?|meds|taking|takes|taken|active|prescribed|rx|on)\b",
+    re.I)
+_STATUS_BEFORE = re.compile(
+    r"\b(stopped|discontinued|d/c'?d?|held|ceased|previously|formerly|prior|"
+    r"no longer (taking|on|using)|not taking|history of)\b", re.I)
+_STATUS_AFTER = re.compile(r"\b(stopped|discontinued|d/c'?d?|held|ceased)\b", re.I)
+_SEGMENT_BREAK = re.compile(r",|\band\b|\bbut\b|\bthen\b", re.I)
+
+
+def _clause(text: str, start: int, end: int):
+    left = max((m.end() for m in _CLAUSE_BREAK.finditer(text, 0, start)), default=0)
+    right_match = _CLAUSE_BREAK.search(text, end)
+    return left, right_match.start() if right_match else len(text)
+
+
+def _exclusion_reason(text: str, start: int, end: int) -> Optional[str]:
+    """Why a drug mention should not count as current therapy, or None."""
+    left, right = _clause(text, start, end)
+    prefix = text[left:start]
+
+    allergy = None
+    for allergy in _ALLERGY_CUE.finditer(prefix):
+        pass
+    if allergy and not _ALLERGY_SCOPE_END.search(prefix[allergy.end():]):
+        return "allergy or intolerance"
+
+    # Status words only bind to the drug they are adjacent to, so
+    # "stopped ibuprofen, continue warfarin" still counts warfarin.
+    own_prefix = _SEGMENT_BREAK.split(prefix)[-1]
+    if _STATUS_BEFORE.search(own_prefix):
+        return "discontinued or historical"
+    own_suffix = _SEGMENT_BREAK.split(text[end:right])[0][:40]
+    if _STATUS_AFTER.search(own_suffix):
+        return "discontinued or historical"
+    return None
+
+
+def identify_medications(text: str, with_excluded: bool = False):
+    """Extract recognised, currently-active ingredients from free text or JSON.
+
+    Matches generic and common brand names on word boundaries, drops mentions
+    that are allergies or discontinued therapy, and resolves overlapping matches
+    to the longest name ("insulin glargine", not also "insulin").
+    """
+    if not text:
+        return ([], []) if with_excluded else []
+
+    spans = []
+    for name, pattern in _NAME_PATTERNS:
+        for m in pattern.finditer(text):
+            if any(m.start() < e and s_ < m.end() for s_, e, _ in spans):
+                continue  # inside a longer, already-claimed match
+            spans.append((m.start(), m.end(), name))
+
+    found: Dict[str, Dict[str, Any]] = {}
+    excluded: List[Dict[str, str]] = []
+    for start, end, name in sorted(spans):
+        ingredients = BRAND_ALIASES.get(name, [name])
+        reason = _exclusion_reason(text, start, end)
+        for ingredient in ingredients:
+            if reason:
+                excluded.append({"ingredient": ingredient, "reason": reason})
+            elif ingredient not in found:
+                found[ingredient] = {
+                    "ingredient": ingredient, "classes": sorted(classes_for(ingredient)),
+                }
+    meds = list(found.values())
+    return (meds, excluded) if with_excluded else meds
 
 
 def classes_for(drug: str) -> Set[str]:
     return {cls for cls, drugs in DRUG_CLASSES.items() if drug in drugs}
-
-
-def identify_medications(text: str) -> List[Dict[str, Any]]:
-    """Extract recognised ingredients from free text or JSON the agent supplies."""
-    if not text:
-        return []
-    found = []
-    for name, pattern in _DRUG_PATTERNS:
-        if pattern.search(text):
-            found.append({"ingredient": name, "classes": sorted(classes_for(name))})
-    return found
 
 
 def _label(med: Dict[str, Any]) -> str:
@@ -381,7 +539,7 @@ def find_duplicate_therapy(medications: List[Dict[str, Any]]) -> List[Dict[str, 
 
 def check_medications(text: str) -> Dict[str, Any]:
     """Full interaction check over whatever medication text the agent supplies."""
-    medications = identify_medications(text)
+    medications, excluded = identify_medications(text, with_excluded=True)
     interactions = find_interactions(medications)
     duplicates = find_duplicate_therapy(medications)
 
@@ -399,13 +557,19 @@ def check_medications(text: str) -> Dict[str, Any]:
     return {
         "medications_evaluated": [med["ingredient"] for med in medications],
         "medication_count": len(medications),
+        "excluded_mentions": excluded,
         "interactions": interactions,
         "therapeutic_duplication": duplicates,
         "critical_interactions": buckets["critical"],
         "moderate_interactions": buckets["moderate"],
         "minor_interactions": buckets["minor"],
         "monitoring_requirements": monitoring,
-        "highest_severity": interactions[0]["severity"] if interactions else "none",
+        # "none" would read as "safe". The screen only knows the drugs in its table.
+        "highest_severity": (
+            interactions[0]["severity"] if interactions
+            else "none_identified" if medications
+            else "not_assessed"
+        ),
         "coverage_note": (
             "Rule-based screen over a demonstration interaction table. Only the "
             "ingredients listed in medications_evaluated were recognised; any other "
@@ -419,8 +583,8 @@ def check_medications(text: str) -> Dict[str, Any]:
 
 CONDITION_PATTERNS = [
     ("heart_failure", r"heart failure|\bchf\b|hfref|hfpef|cardiomyopathy|reduced ejection"),
-    ("chronic_kidney_disease", r"chronic kidney|\bckd\b|renal insufficiency|nephropathy|egfr"),
-    ("diabetes", r"diabet|\bt2dm\b|\bt1dm\b|hyperglyc|hba1c"),
+    ("chronic_kidney_disease", r"chronic kidney|\bckd\b|renal insufficiency|nephropathy"),
+    ("diabetes", r"diabet|\bt2dm\b|\bt1dm\b|hyperglyc"),
     ("hypertension", r"hypertens|\bhtn\b|elevated blood pressure"),
     ("coronary_artery_disease", r"coronary artery|\bcad\b|myocardial infarction|angina|ischemic heart"),
     ("atrial_fibrillation", r"atrial fibrillation|\bafib\b|\ba-fib\b"),
@@ -495,7 +659,7 @@ RED_FLAG_PATTERNS = [
     (r"syncope|passed out|loss of consciousness|unresponsive", "Syncope or altered consciousness — requires urgent evaluation"),
     (r"altered mental|confus|disorient", "Altered mental status — screen for hypoxia, sepsis, hypoglycemia and stroke"),
     (r"hypotens|systolic (blood pressure )?(of )?[0-8]\d\b|\bshock\b", "Hypotension or shock physiology — immediate escalation"),
-    (r"sepsis|septic|fever and|lactate", "Possible sepsis — apply sepsis bundle and obtain lactate and cultures"),
+    (r"sepsis|septic|elevated lactate", "Possible sepsis — apply sepsis bundle and obtain lactate and cultures"),
     (r"bleed|hemorrhag|haemorrhag|melena|hematemesis", "Active bleeding — assess hemodynamics and reverse anticoagulation as indicated"),
     (r"suicid|self-harm", "Suicidality — perform an immediate safety assessment"),
     (r"stroke|facial droop|slurred speech|hemipares|weakness on one side", "Possible stroke — activate stroke pathway and time-of-onset assessment"),
@@ -506,14 +670,49 @@ URGENT_RED_FLAGS = {"Chest pain", "Hypotension", "Possible sepsis", "Active blee
                     "Possible stroke", "Anaphylaxis", "Syncope"}
 
 
+_NEGATION_CUE = re.compile(
+    r"\b(no|denies|denied|denying|without|negative for|free of|absence of|absent|"
+    r"never had|family history of|fhx)\b", re.I)
+# A new assertion ends the reach of an earlier negation: "denies fever but reports dyspnea".
+_NEGATION_BREAK = re.compile(
+    r"\b(but|however|although|reports?|complains? of|c/o|presents? with|admitted)\b", re.I)
+
+
+def _is_negated(text: str, start: int, *, allow_commas: bool, max_gap: int) -> bool:
+    left = max((m.end() for m in _CLAUSE_BREAK.finditer(text, 0, start)), default=0)
+    prefix = text[left:start]
+    for breaker in _NEGATION_BREAK.finditer(prefix):
+        prefix = prefix[breaker.end():]
+    if not allow_commas:
+        prefix = prefix.rsplit(",", 1)[-1]
+    cue = None
+    for cue in _NEGATION_CUE.finditer(prefix):
+        pass
+    return bool(cue) and len(prefix) - cue.end() <= max_gap
+
+
+def _asserted(pattern: str, text: str, *, allow_commas: bool, max_gap: int) -> bool:
+    """True if the pattern appears at least once without a preceding negation."""
+    return any(
+        not _is_negated(text, m.start(), allow_commas=allow_commas, max_gap=max_gap)
+        for m in re.finditer(pattern, text)
+    )
+
+
 def detect_conditions(text: str) -> List[str]:
     lowered = (text or "").lower()
-    return [name for name, pattern in CONDITION_PATTERNS if re.search(pattern, lowered)]
+    # Lists are common in history ("no diabetes, hypertension or CKD"), so commas
+    # do not end a negation here.
+    return [name for name, pattern in CONDITION_PATTERNS
+            if _asserted(pattern, lowered, allow_commas=True, max_gap=60)]
 
 
 def detect_red_flags(text: str) -> List[str]:
     lowered = (text or "").lower()
-    return [message for pattern, message in RED_FLAG_PATTERNS if re.search(pattern, lowered)]
+    # Missing a red flag is the dangerous error, so negation is deliberately narrow:
+    # a comma ends its reach, and it must sit close to the finding.
+    return [message for pattern, message in RED_FLAG_PATTERNS
+            if _asserted(pattern, lowered, allow_commas=False, max_gap=30)]
 
 
 def assess(patient_summary: str, clinical_question: str = "") -> Dict[str, Any]:
