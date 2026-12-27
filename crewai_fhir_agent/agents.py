@@ -3,10 +3,10 @@ Healthcare AI Agents using CrewAI Framework
 Implements specialized medical agents for different healthcare domains
 """
 
-from crewai import Agent, Task, Crew, Process
-from langchain.tools import BaseTool
-from langchain_core.callbacks.base import BaseCallbackHandler
-from langchain_openai import ChatOpenAI
+from crewai import Agent, Task, Crew, Process, LLM
+from crewai.events.event_bus import crewai_event_bus
+from crewai.events.types.llm_events import LLMCallFailedEvent
+from crewai.tools import BaseTool
 from typing import Dict, List, Any, Optional
 import json
 import asyncio
@@ -114,17 +114,20 @@ _llm_failure_lock = threading.Lock()
 _llm_failure_state: Dict[str, Any] = {"error": None, "at": 0.0}
 
 
-class LLMFailureRecorder(BaseCallbackHandler):
-    """Records provider errors raised during a crew run.
+_failure_listener_registered = False
 
-    CrewAI's agent executor turns every LLM exception into an observation and
-    finishes with the sentinel "Agent stopped due to iteration limit or time
-    limit", so an exhausted API key otherwise surfaces as a successful-looking
-    assessment containing no reasoning at all.
-    """
 
-    def on_llm_error(self, error: BaseException, **kwargs) -> None:
-        record_llm_failure(error)
+def _on_llm_call_failed(_source: Any, event: LLMCallFailedEvent) -> None:
+    """Record CrewAI LLM provider failures emitted on the event bus."""
+    record_llm_failure(RuntimeError(event.error))
+
+
+def _ensure_failure_listener() -> None:
+    """Register the process-wide CrewAI failure listener once."""
+    global _failure_listener_registered
+    if not _failure_listener_registered:
+        crewai_event_bus.register_handler(LLMCallFailedEvent, _on_llm_call_failed)
+        _failure_listener_registered = True
 
 
 def record_llm_failure(exc: BaseException) -> None:
@@ -158,16 +161,20 @@ def _output_is_degraded(result: Any) -> bool:
 
 def kickoff(crew: Crew):
     """Run a crew, surfacing provider quota failures as a distinct error type."""
+    _ensure_failure_listener()
     started = reset_llm_failures()
     try:
         result = crew.kickoff()
     except Exception as exc:
+        crewai_event_bus.flush(timeout=5.0)
         quota_error = classify_llm_failure(exc)
         if quota_error:
             logger.error(f"LLM provider unavailable ({quota_error.error_code}): {exc}")
             raise quota_error from exc
         raise
 
+    # Wait for async event-bus handlers before checking for swallowed provider failures.
+    crewai_event_bus.flush(timeout=5.0)
     # A swallowed provider failure plus empty output means the assessment is not
     # a result, it is an outage. Report it as one rather than returning 200.
     recorded = llm_failure_since(started)
@@ -214,14 +221,16 @@ def serialize_crew_output(result: Any, crew: Crew = None) -> Dict[str, Any]:
 
 class FHIRPatientTool(BaseTool):
     """Enhanced tool for retrieving patient data from FHIR server via MCP"""
-    
+
     name: str = "fhir_patient_retrieval"
-    description: str = "Retrieve comprehensive patient data from FHIR server via MCP including demographics, conditions, medications, vital signs, and encounters"
-    fhir_tools: FHIRToolsForAgents = None
-    
+    description: str = (
+        "Retrieve comprehensive patient data from FHIR server via MCP including "
+        "demographics, conditions, medications, vital signs, and encounters"
+    )
+    fhir_tools: Any = None
+
     def __init__(self, fhir_tools: FHIRToolsForAgents):
-        super().__init__()
-        object.__setattr__(self, 'fhir_tools', fhir_tools)
+        super().__init__(fhir_tools=fhir_tools)
     
     def _run(self, patient_id: str) -> str:
         """Retrieve comprehensive patient data via MCP"""
@@ -295,14 +304,16 @@ class DiagnosticAssistantTool(BaseTool):
 
 class FHIREncounterTool(BaseTool):
     """Tool for retrieving and analyzing encounter data via MCP"""
-    
+
     name: str = "fhir_encounter_analysis"
-    description: str = "Retrieve and analyze encounter details including observations, procedures, and diagnostic reports"
-    fhir_tools: FHIRToolsForAgents = None
-    
+    description: str = (
+        "Retrieve and analyze encounter details including observations, "
+        "procedures, and diagnostic reports"
+    )
+    fhir_tools: Any = None
+
     def __init__(self, fhir_tools: FHIRToolsForAgents):
-        super().__init__()
-        object.__setattr__(self, 'fhir_tools', fhir_tools)
+        super().__init__(fhir_tools=fhir_tools)
     
     def _run(self, encounter_id: str) -> str:
         """Retrieve encounter analysis via MCP"""
@@ -314,14 +325,15 @@ class FHIREncounterTool(BaseTool):
 
 class FHIRVitalSignsTool(BaseTool):
     """Tool for retrieving and analyzing vital signs trends via MCP"""
-    
+
     name: str = "fhir_vital_signs_analysis"
-    description: str = "Retrieve and analyze vital signs trends and patterns over specified time period"
-    fhir_tools: FHIRToolsForAgents = None
-    
+    description: str = (
+        "Retrieve and analyze vital signs trends and patterns over specified time period"
+    )
+    fhir_tools: Any = None
+
     def __init__(self, fhir_tools: FHIRToolsForAgents):
-        super().__init__()
-        object.__setattr__(self, 'fhir_tools', fhir_tools)
+        super().__init__(fhir_tools=fhir_tools)
     
     def _run(self, patient_id: str, days: str = "30") -> str:
         """Retrieve vital signs trends via MCP"""
@@ -333,14 +345,13 @@ class FHIRVitalSignsTool(BaseTool):
 
 class PDFAssessmentReportTool(BaseTool):
     """Tool for generating PDF assessment reports"""
-    
+
     name: str = "generate_assessment_pdf"
     description: str = "Generate comprehensive patient assessment report in PDF format"
-    fhir_tools: FHIRToolsForAgents = None
-    
+    fhir_tools: Any = None
+
     def __init__(self, fhir_tools: FHIRToolsForAgents):
-        super().__init__()
-        object.__setattr__(self, 'fhir_tools', fhir_tools)
+        super().__init__(fhir_tools=fhir_tools)
     
     def _run(self, patient_id: str, assessment_data: str = "", filename: str = "") -> str:
         """Generate PDF assessment report"""
@@ -368,16 +379,20 @@ class HealthcareAgentManager:
     """Manager for coordinating healthcare AI agents with MCP integration"""
     
     def __init__(self, openai_api_key: str, fhir_config: FHIRConfig, mcp_url: str = None):
-        # Handle API key validation - use environment variable temporarily for initialization
+        _ensure_failure_listener()
+        # Handle API key validation - use a placeholder key when testing without credentials
         if not openai_api_key or openai_api_key == "demo_key_for_testing":
-            # Set environment variable temporarily for langchain_openai initialization
-            os.environ["OPENAI_API_KEY"] = "sk-temp_demo_key_for_initialization_12345678901234567890123456789012"
-            
-        self.llm = ChatOpenAI(
+            os.environ["OPENAI_API_KEY"] = (
+                "sk-temp_demo_key_for_initialization_12345678901234567890123456789012"
+            )
+            resolved_api_key = os.environ["OPENAI_API_KEY"]
+        else:
+            resolved_api_key = openai_api_key
+
+        self.llm = LLM(
             model="gpt-4",
             temperature=0.1,
-            openai_api_key=openai_api_key if openai_api_key and openai_api_key != "demo_key_for_testing" else "sk-temp_demo_key_for_initialization_12345678901234567890123456789012",
-            callbacks=[LLMFailureRecorder()]
+            api_key=resolved_api_key,
         )
         self.fhir_client = FHIRClient(fhir_config)
         self.mcp_url = mcp_url or os.getenv('REACT_APP_FHIR_MCP_URL', 'http://localhost:8004')

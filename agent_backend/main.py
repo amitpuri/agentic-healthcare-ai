@@ -13,11 +13,17 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from datetime import datetime
 import uuid
 import httpx
-from langchain_core.callbacks.base import BaseCallbackHandler
+from crewai.events.event_bus import crewai_event_bus
+from crewai.events.types.llm_events import (
+    LLMCallCompletedEvent,
+    LLMCallFailedEvent,
+    LLMCallStartedEvent,
+)
 
 # Add shared modules to path
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'shared'))
@@ -410,81 +416,136 @@ async def execute_autogen_scenario(
         raise HTTPException(status_code=500, detail=f"Scenario execution failed: {e}")
 
 
-class CrewAITrackingCallback(BaseCallbackHandler):
-    """Records the crew's LLM turns into the shared tracker.
+class CrewAITrackingListener:
+    """Records the crew's LLM turns into the shared tracker via CrewAI events."""
 
-    CrewAILLMWrapper patches ``llm._call``, which the pydantic ``ChatOpenAI`` chat model
-    used here neither exposes nor allows assigning, so tracking goes through LangChain's
-    callback interface instead.
-    """
-
-    def __init__(self, agent_id: str, agent_name: str, specialty: str, model: str):
+    def __init__(
+        self,
+        agent_id: str,
+        agent_name: str,
+        specialty: str,
+        model: str,
+        target_llm: Any,
+    ):
         self.agent_id = agent_id
         self.agent_name = agent_name
         self.specialty = specialty
         self.model = model
+        self.target_llm = target_llm
+        self._lock = threading.Lock()
         self._runs: Dict[str, Any] = {}
+        self._pending_outcomes: Dict[str, tuple[str, Any, float]] = {}
         # CrewAI swallows LLM exceptions inside its executor loop and still returns a
         # result string, so the endpoint has to inspect these to notice a dead provider.
         self.succeeded = 0
         self.upstream_error: Optional[LLMUpstreamUnavailable] = None
 
-    def _start(self, run_id, prompt: str):
-        comm_id = tracker.start_communication(
-            agent_id=self.agent_id,
-            agent_name=self.agent_name,
-            agent_specialty=self.specialty,
-            framework=AgentFramework.CREWAI,
-            provider=LLMProvider.OPENAI,
-            model=self.model,
-        )
-        self._runs[str(run_id)] = (comm_id, time.time())
-        tracker.add_message(comm_id=comm_id, role="user", content=prompt)
+    @staticmethod
+    def _format_messages(messages: Any) -> str:
+        if isinstance(messages, str):
+            return messages
+        if isinstance(messages, list):
+            return "\n".join(
+                str(m.get("content", m)) if isinstance(m, dict) else str(m)
+                for m in messages
+            )
+        return ""
 
-    def on_chat_model_start(self, serialized, messages, *, run_id=None, **kwargs):
-        prompt = "\n".join(
-            str(getattr(m, "content", m)) for batch in messages for m in batch
-        )
-        self._start(run_id, prompt)
-
-    def on_llm_start(self, serialized, prompts, *, run_id=None, **kwargs):
-        self._start(run_id, "\n".join(prompts))
-
-    def on_llm_end(self, response, *, run_id=None, **kwargs):
-        run = self._runs.pop(str(run_id), None)
-        if not run:
-            return
-        comm_id, started = run
-        text = "".join(
-            gen.text for batch in response.generations for gen in batch
-        )
+    def _finalize_completed(
+        self, comm_id: str, started: float, finished: float, event: LLMCallCompletedEvent
+    ):
+        text = str(event.response) if event.response is not None else ""
         tracker.add_message(comm_id=comm_id, role="assistant", content=text)
         tracker.complete_communication(
             comm_id=comm_id,
             final_response=text,
-            response_time_ms=int((time.time() - started) * 1000),
+            response_time_ms=max(0, int((finished - started) * 1000)),
         )
         self.succeeded += 1
 
-    def on_llm_error(self, error, *, run_id=None, **kwargs):
-        run = self._runs.pop(str(run_id), None)
-        if not run:
-            return
-        comm_id, started = run
-        error_message, error_type, error_code = tracker.parse_openai_error(error)
+    def _finalize_failed(
+        self, comm_id: str, started: float, finished: float, event: LLMCallFailedEvent
+    ):
+        error_message, error_type, error_code = tracker.parse_openai_error(
+            RuntimeError(event.error)
+        )
         tracker.complete_communication(
             comm_id=comm_id,
             final_response="",
-            response_time_ms=int((time.time() - started) * 1000),
+            response_time_ms=max(0, int((finished - started) * 1000)),
             error_message=error_message,
             error_type=error_type,
             error_code=error_code,
         )
         if error_code == 429:
             self.upstream_error = LLMUpstreamUnavailable(
-                "llm_quota_exhausted" if error_type == "quota_exceeded" else "llm_rate_limited",
+                "llm_quota_exhausted"
+                if error_type == "quota_exceeded"
+                else "llm_rate_limited",
                 error_message,
             )
+
+    def _on_started(self, source: Any, event: LLMCallStartedEvent):
+        if source is not self.target_llm:
+            return
+        now = time.time()
+        with self._lock:
+            comm_id = tracker.start_communication(
+                agent_id=self.agent_id,
+                agent_name=self.agent_name,
+                agent_specialty=self.specialty,
+                framework=AgentFramework.CREWAI,
+                provider=LLMProvider.OPENAI,
+                model=self.model,
+            )
+            tracker.add_message(
+                comm_id=comm_id,
+                role="user",
+                content=self._format_messages(event.messages),
+            )
+            pending = self._pending_outcomes.pop(event.call_id, None)
+            if pending is None:
+                self._runs[event.call_id] = (comm_id, now)
+                return
+            kind, outcome_event, finished = pending
+            if kind == "completed":
+                self._finalize_completed(comm_id, now, finished, outcome_event)
+            else:
+                self._finalize_failed(comm_id, now, finished, outcome_event)
+
+    def _on_completed(self, source: Any, event: LLMCallCompletedEvent):
+        if source is not self.target_llm:
+            return
+        now = time.time()
+        with self._lock:
+            run = self._runs.pop(event.call_id, None)
+            if run is None:
+                self._pending_outcomes[event.call_id] = ("completed", event, now)
+                return
+            comm_id, started = run
+            self._finalize_completed(comm_id, started, now, event)
+
+    def _on_failed(self, source: Any, event: LLMCallFailedEvent):
+        if source is not self.target_llm:
+            return
+        now = time.time()
+        with self._lock:
+            run = self._runs.pop(event.call_id, None)
+            if run is None:
+                self._pending_outcomes[event.call_id] = ("failed", event, now)
+                return
+            comm_id, started = run
+            self._finalize_failed(comm_id, started, now, event)
+
+    def attach(self):
+        crewai_event_bus.register_handler(LLMCallStartedEvent, self._on_started)
+        crewai_event_bus.register_handler(LLMCallCompletedEvent, self._on_completed)
+        crewai_event_bus.register_handler(LLMCallFailedEvent, self._on_failed)
+
+    def detach(self):
+        crewai_event_bus.off(LLMCallStartedEvent, self._on_started)
+        crewai_event_bus.off(LLMCallCompletedEvent, self._on_completed)
+        crewai_event_bus.off(LLMCallFailedEvent, self._on_failed)
 
 
 def build_crewai_crew(manager, scenario_type: str, request: ScenarioExecutionRequest):
@@ -541,18 +602,22 @@ async def execute_crewai_scenario(
 
         crew_executor = build_crewai_crew(crewai_manager, scenario_type, request)
 
-        # Every agent in the crew shares the manager's single ChatOpenAI instance, so
-        # attaching once here covers the whole crew.
+        # Every agent in the crew shares the manager's single LLM instance, so
+        # filtering events on target_llm covers the whole crew.
         crew_id = f"{scenario_id}-crew"
-        tracking = CrewAITrackingCallback(
+        tracking = CrewAITrackingListener(
             agent_id=crew_id,
             agent_name=f"{scenario_type}_crew",
             specialty="multi_disciplinary",
             model=request.agent_config.model,
+            target_llm=crewai_manager.llm,
         )
-        crewai_manager.llm.callbacks = [tracking]
-
-        result = await asyncio.to_thread(crew_executor.kickoff)
+        tracking.attach()
+        try:
+            result = await asyncio.to_thread(crew_executor.kickoff)
+            crewai_event_bus.flush(timeout=5.0)
+        finally:
+            tracking.detach()
 
         # A crew whose every LLM call was refused still returns a placebo result string.
         # Surface that as unavailability rather than a completed assessment.
