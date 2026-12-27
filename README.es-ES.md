@@ -1,5 +1,3 @@
-
-
 ![AI Generated](https://img.shields.io/badge/AI-Generated-blueviolet?style=for-the-badge&logo=openai&logoColor=white)
 
 [English](README.md) | **Español**
@@ -621,11 +619,11 @@ Para soporte y preguntas:
 
 ```mermaid
 graph TD
-    A[Setup Environment] --> B[Run Tests]
-    B --> C[Build & Push Images]
-    C --> D[Deploy Infrastructure] 
-    D --> E[Deploy Applications]
-    E --> F[Smoke Tests] 
+    A[Configurar Entorno] --> B[Ejecutar Pruebas]
+    B --> C[Construir y Subir Imágenes]
+    C --> D[Desplegar Infraestructura] 
+    D --> E[Desplegar Aplicaciones]
+    E --> F[Pruebas de Humo] 
 ```
 
 ## 📂 Estructura del Proyecto
