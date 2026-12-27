@@ -1,14 +1,14 @@
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
 pydantic>=2.7.0,<3.0.0
-requests==2.33.0
-python-multipart==0.0.31
+requests==2.34.2
+python-multipart==0.0.37
 
 # Core AI Framework (choose one to avoid conflicts)
 openai>=1.13.3,<2.0.0
 
 # FHIR and healthcare
-fhirclient==4.1.0
+fhirclient==4.4.0
 python-dateutil==2.8.2
 
 # Data processing
@@ -16,13 +16,13 @@ pandas==2.1.3
 numpy==1.25.2
 
 # Utilities
-python-dotenv==1.2.2
+python-dotenv==1.2.4
 aiofiles==23.2.1
 
 # Testing
-pytest==9.0.3
+pytest==9.2.0
 pytest-asyncio==0.21.1
-httpx==0.25.2
-pyautogen==0.2.16
+httpx==0.29.0
+pyautogen==0.10.0
 crewai==0.51.0
 reportlab==4.0.7 
