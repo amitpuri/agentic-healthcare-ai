@@ -6,7 +6,7 @@
     "@emotion/react": "^11.11.1",
     "@emotion/styled": "^11.11.0",
     "@mui/icons-material": "^9.6.0",
-    "@mui/material": "^5.14.20",
+    "@mui/material": "^9.6.0",
     "@mui/x-date-pickers": "^9.20.0",
     "@reduxjs/toolkit": "^2.0.1",
     "axios": "^1.6.2",
