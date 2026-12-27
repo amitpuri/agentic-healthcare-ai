@@ -23,8 +23,11 @@ COPY ./shared /app/shared
 # Copy application code
 COPY ./crewai_fhir_agent /app
 
-# Create necessary directories
-RUN mkdir -p /app/logs /app/data
+# Create necessary directories and drop root privileges
+RUN groupadd -r appuser && useradd -r -g appuser appuser && \
+    mkdir -p /app/logs /app/data /app/reports && \
+    chown -R appuser:appuser /app
+USER appuser
 
 # Set environment variables
 ENV PYTHONPATH="${PYTHONPATH}:/app:/app/shared"

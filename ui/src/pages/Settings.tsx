@@ -78,11 +78,11 @@ const Settings: React.FC = () => {
     multiAgentMode: true,
     responseTimeout: 30,
     maxConversationLength: 100,
-    fhirServerUrl: process.env.REACT_APP_FHIR_BASE_URL || 'http://localhost:8080/fhir',
-    fhirClientId: 'agentic-healthcare-ai ',
+    fhirServerUrl: process.env.REACT_APP_FHIR_BASE_URL || '',
+    fhirClientId: 'agentic-healthcare-ai',
     enableSmartAuth: true,
     useFhirMcp: true,
-    fhirMcpUrl: `${process.env.REACT_APP_NETWORK_PROTOCOL || 'http'}://${process.env.REACT_APP_NETWORK_HOST || 'localhost'}:8004`,
+    fhirMcpUrl: process.env.REACT_APP_FHIR_MCP_URL || '/api/mcp',
     // MCP Inspector Configuration
     mcpServerRequestTimeout: 10000,
     mcpRequestTimeoutResetOnProgress: true,
@@ -189,11 +189,11 @@ const Settings: React.FC = () => {
         multiAgentMode: true,
         responseTimeout: 30,
         maxConversationLength: 100,
-        fhirServerUrl: process.env.REACT_APP_FHIR_BASE_URL || 'http://localhost:8080/fhir',
-        fhirClientId: 'agentic-healthcare-ai ',
+        fhirServerUrl: process.env.REACT_APP_FHIR_BASE_URL || '',
+        fhirClientId: 'agentic-healthcare-ai',
         enableSmartAuth: true,
         useFhirMcp: true,
-        fhirMcpUrl: `${process.env.REACT_APP_NETWORK_PROTOCOL || 'http'}://${process.env.REACT_APP_NETWORK_HOST || 'localhost'}:8004/rpc`,
+        fhirMcpUrl: process.env.REACT_APP_FHIR_MCP_URL || '/api/mcp',
         // MCP Inspector Configuration defaults
         mcpServerRequestTimeout: 10000,
         mcpRequestTimeoutResetOnProgress: true,
@@ -871,10 +871,10 @@ const Settings: React.FC = () => {
                         </Typography>
                         <Typography variant="body1" sx={{ color: 'text.primary', lineHeight: 1.8 }}>
                           <strong>Name:</strong> {patientTestData.name || 'N/A'}<br/>
-                          <strong>ID:</strong> {patientTestData.id || 'N/A'}<br/>
+                          <strong>ID:</strong> {patientTestData.patient_id || patientTestData.id || 'N/A'}<br/>
                           <strong>Gender:</strong> {patientTestData.gender || 'N/A'}<br/>
-                          <strong>Birth Date:</strong> {patientTestData.birthDate || 'N/A'}<br/>
-                          <strong>Age:</strong> {patientTestData.age || 'N/A'}
+                          <strong>Birth Date:</strong> {patientTestData.birth_date || patientTestData.birthDate || 'N/A'}<br/>
+                          <strong>Age:</strong> {patientTestData.age ?? 'N/A'}
                         </Typography>
                       </Grid>
                       
@@ -885,7 +885,7 @@ const Settings: React.FC = () => {
                         <Typography variant="body1" sx={{ color: 'text.primary', lineHeight: 1.8 }}>
                           <strong>Conditions:</strong> {patientTestData.conditions?.length || 0} found<br/>
                           <strong>Medications:</strong> {patientTestData.medications?.length || 0} found<br/>
-                          <strong>Observations:</strong> {patientTestData.observations?.length || 0} found<br/>
+                          <strong>Vital Signs:</strong> {patientTestData.vital_signs ? Object.keys(patientTestData.vital_signs).length : 0} metrics<br/>
                           <strong>Via:</strong> FHIR MCP Server 🔗
                         </Typography>
                       </Grid>
@@ -897,10 +897,10 @@ const Settings: React.FC = () => {
                           </Typography>
                           <Typography variant="body1" sx={{ color: 'text.primary', lineHeight: 1.8 }}>
                             {patientTestData.conditions.slice(0, 3).map((condition: any, index: number) => (
-                              <span key={index}>
+                              <React.Fragment key={index}>
                                 • {condition.condition || condition.display || ''}
-                                {index < Math.min(2, patientTestData.conditions.length - 1) ? '<br/>' : ''}
-                              </span>
+                                {index < Math.min(2, patientTestData.conditions.length - 1) && <br />}
+                              </React.Fragment>
                             ))}
                           </Typography>
                         </Grid>

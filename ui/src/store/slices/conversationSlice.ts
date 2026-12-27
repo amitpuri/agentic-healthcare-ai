@@ -41,28 +41,10 @@ interface ConversationState {
   typingIndicator: string | null;
 }
 
-// Helper functions for localStorage persistence
-const loadConversationHistoryFromStorage = (): Conversation[] => {
-  try {
-    const stored = localStorage.getItem('healthcare-ai-conversation-history');
-    return stored ? JSON.parse(stored) : [];
-  } catch (error) {
-    console.error('Failed to load conversation history from localStorage:', error);
-    return [];
-  }
-};
-
-const saveConversationHistoryToStorage = (history: Conversation[]) => {
-  try {
-    localStorage.setItem('healthcare-ai-conversation-history', JSON.stringify(history));
-  } catch (error) {
-    console.error('Failed to save conversation history to localStorage:', error);
-  }
-};
-
+// Keep conversation state in memory only to avoid persisting unencrypted PHI in browser localStorage.
 const initialState: ConversationState = {
   activeConversation: null,
-  conversationHistory: loadConversationHistoryFromStorage(),
+  conversationHistory: [],
   isConnected: false,
   isLoading: false,
   error: null,
@@ -89,9 +71,8 @@ const conversationSlice = createSlice({
           state.activeConversation.summary = action.payload.summary;
         }
         if (action.payload.status === 'completed') {
-          // Add to history
+          // Add to in-memory history
           state.conversationHistory.push({ ...state.activeConversation });
-          saveConversationHistoryToStorage(state.conversationHistory);
           state.activeConversation = null;
         }
       }
@@ -100,13 +81,11 @@ const conversationSlice = createSlice({
       if (state.activeConversation) {
         state.activeConversation.status = 'completed';
         state.conversationHistory.push({ ...state.activeConversation });
-        saveConversationHistoryToStorage(state.conversationHistory);
         state.activeConversation = null;
       }
     },
     setConversationHistory: (state, action: PayloadAction<Conversation[]>) => {
       state.conversationHistory = action.payload;
-      saveConversationHistoryToStorage(state.conversationHistory);
     },
     setConnected: (state, action: PayloadAction<boolean>) => {
       state.isConnected = action.payload;
@@ -138,7 +117,6 @@ const conversationSlice = createSlice({
       const conversation = state.conversationHistory.find(c => c.conversation_id === action.payload.conversationId);
       if (conversation) {
         conversation.pdfReports = action.payload.pdfReports;
-        saveConversationHistoryToStorage(state.conversationHistory);
       }
     },
   },

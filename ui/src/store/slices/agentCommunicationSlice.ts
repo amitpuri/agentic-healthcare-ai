@@ -64,174 +64,18 @@ interface AgentCommunicationState {
   };
 }
 
-// Load state from localStorage
-const loadStateFromStorage = (): AgentCommunicationState => {
-  try {
-    const serializedState = localStorage.getItem('agentCommunicationState');
-    if (serializedState === null) {
-      return getDefaultState();
-    }
-    const parsed = JSON.parse(serializedState);
-    return {
-      ...getDefaultState(),
-      ...parsed,
-      // Always start with fresh loading states
-      isLoading: false,
-      error: null
-    };
-  } catch (err) {
-    console.warn('Failed to load agent communication state from localStorage:', err);
-    return getDefaultState();
-  }
-};
-
+// Keep agent communication state in memory only to avoid persisting unencrypted PHI in browser localStorage.
 const getDefaultState = (): AgentCommunicationState => ({
-  executions: [
-    {
-      id: 'exec-001',
-      agentId: 'pcp-1',
-      agentName: 'Primary Care Physician',
-      agentSpecialty: 'Internal Medicine',
-      executionType: 'assessment',
-      status: 'completed',
-      startTime: new Date(Date.now() - 5 * 60 * 1000).toISOString(), // 5 minutes ago
-      endTime: new Date(Date.now() - 3 * 60 * 1000).toISOString(),
-      duration: 120, // seconds
-      patientId: '597173',
-      patientName: 'John Doe',
-      inputData: {
-        query: 'Comprehensive health assessment for new patient',
-        context: 'Initial consultation'
-      },
-      outputData: {
-        result: 'Patient assessment completed successfully',
-        recommendations: [
-          'Schedule follow-up cardiology consultation',
-          'Monitor blood pressure regularly',
-          'Consider medication adjustment'
-        ],
-        confidence: 0.92,
-        nextSteps: ['Schedule cardiology referral', 'Lab work in 2 weeks']
-      },
-      framework: 'autogen',
-      tokens: { input: 450, output: 320, total: 770 },
-      cost: 0.023
-    },
-    {
-      id: 'exec-002',
-      agentId: 'card-1',
-      agentName: 'Cardiologist',
-      agentSpecialty: 'Cardiology',
-      executionType: 'analysis',
-      status: 'completed',
-      startTime: new Date(Date.now() - 15 * 60 * 1000).toISOString(), // 15 minutes ago
-      endTime: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
-      duration: 180,
-      patientId: '597173',
-      patientName: 'John Doe',
-      inputData: {
-        query: 'Cardiac risk assessment based on recent ECG and lab results',
-        context: 'Referral from primary care'
-      },
-      outputData: {
-        result: 'Moderate cardiac risk identified',
-        recommendations: [
-          'Start ACE inhibitor therapy',
-          'Cardiac stress test within 30 days',
-          'Lifestyle modifications counseling'
-        ],
-        confidence: 0.87
-      },
-      framework: 'autogen',
-      tokens: { input: 380, output: 290, total: 670 },
-      cost: 0.019
-    },
-    {
-      id: 'exec-003',
-      agentId: 'pharm-1',
-      agentName: 'Clinical Pharmacist',
-      agentSpecialty: 'Pharmacy',
-      executionType: 'analysis',
-      status: 'running',
-      startTime: new Date(Date.now() - 2 * 60 * 1000).toISOString(), // 2 minutes ago
-      patientId: '597173',
-      patientName: 'John Doe',
-      inputData: {
-        query: 'Drug interaction analysis for new medication regimen',
-        context: 'Following cardiologist recommendations'
-      },
-      framework: 'autogen'
-    }
-  ],
-  communications: [
-    {
-      id: 'comm-001',
-      timestamp: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-      fromAgentId: 'pcp-1',
-      fromAgentName: 'Primary Care Physician',
-      toAgentId: 'card-1',
-      toAgentName: 'Cardiologist',
-      communicationType: 'request',
-      message: 'Requesting cardiac consultation for patient with elevated BP and family history of CAD',
-      context: 'Patient ID 597173 - Initial assessment complete',
-      patientId: '597173',
-      relatedExecutionId: 'exec-001',
-      priority: 'medium',
-      status: 'processed'
-    },
-    {
-      id: 'comm-002',
-      timestamp: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
-      fromAgentId: 'card-1',
-      fromAgentName: 'Cardiologist',
-      toAgentId: 'pcp-1',
-      toAgentName: 'Primary Care Physician',
-      communicationType: 'response',
-      message: 'Cardiac assessment complete. Moderate risk identified. Recommending ACE inhibitor and stress test.',
-      context: 'Response to consultation request',
-      patientId: '597173',
-      relatedExecutionId: 'exec-002',
-      priority: 'medium',
-      status: 'received'
-    },
-    {
-      id: 'comm-003',
-      timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-      fromAgentId: 'card-1',
-      fromAgentName: 'Cardiologist',
-      toAgentId: 'pharm-1',
-      toAgentName: 'Clinical Pharmacist',
-      communicationType: 'handoff',
-      message: 'Please review medication regimen for drug interactions with new ACE inhibitor therapy',
-      context: 'Medication safety review required',
-      patientId: '597173',
-      priority: 'high',
-      status: 'sent'
-    }
-  ],
-  activeExecutions: ['exec-003'],
-  totalExecutions: 3,
+  executions: [],
+  communications: [],
+  activeExecutions: [],
+  totalExecutions: 0,
   isLoading: false,
   error: null,
   filters: {}
 });
 
-const initialState: AgentCommunicationState = loadStateFromStorage();
-
-// Save state to localStorage
-const saveStateToStorage = (state: AgentCommunicationState) => {
-  try {
-    const serializedState = JSON.stringify({
-      executions: state.executions,
-      communications: state.communications,
-      totalExecutions: state.totalExecutions,
-      filters: state.filters
-    });
-    localStorage.setItem('agentCommunicationState', serializedState);
-  } catch (err) {
-    console.warn('Failed to save agent communication state to localStorage:', err);
-  }
-};
+const initialState: AgentCommunicationState = getDefaultState();
 
 const agentCommunicationSlice = createSlice({
   name: 'agentCommunication',
@@ -247,7 +91,6 @@ const agentCommunicationSlice = createSlice({
         state.activeExecutions.push(execution.id);
       }
       state.totalExecutions += 1;
-      saveStateToStorage(state);
     },
     
     updateExecution: (state, action: PayloadAction<{ id: string; updates: Partial<AgentExecution> }>) => {
@@ -259,7 +102,6 @@ const agentCommunicationSlice = createSlice({
         if (action.payload.updates.status === 'completed' || action.payload.updates.status === 'failed') {
           state.activeExecutions = state.activeExecutions.filter(id => id !== action.payload.id);
         }
-        saveStateToStorage(state);
       }
     },
     
@@ -269,7 +111,6 @@ const agentCommunicationSlice = createSlice({
         id: `comm-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
       };
       state.communications.unshift(communication);
-      saveStateToStorage(state);
     },
     
     updateCommunication: (state, action: PayloadAction<{ id: string; updates: Partial<AgentCommunication> }>) => {

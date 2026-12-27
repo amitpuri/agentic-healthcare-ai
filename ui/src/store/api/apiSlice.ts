@@ -42,13 +42,7 @@ export interface AgentStatus {
 export const apiSlice = createApi({
   reducerPath: 'api',
   baseQuery: fetchBaseQuery({
-    baseUrl: process.env.NODE_ENV === 'production' 
-      ? '/api' 
-      : `${process.env.REACT_APP_NETWORK_PROTOCOL || 'http'}://${process.env.REACT_APP_NETWORK_HOST || 'localhost'}:8000`,
-    prepareHeaders: (headers) => {
-      headers.set('authorization', 'Bearer demo_token_12345');
-      return headers;
-    },
+    baseUrl: process.env.REACT_APP_AGENT_BACKEND_URL || '/api',
   }),
   tagTypes: ['Patient', 'Conversation', 'Agent'],
   endpoints: (builder) => ({

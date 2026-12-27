@@ -47,6 +47,11 @@ spec:
             secretKeyRef:
               name: healthcare-ai-secrets
               key: OPENAI_API_KEY
+        - name: INTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: healthcare-ai-secrets
+              key: INTERNAL_SERVICE_TOKEN
         - name: FHIR_BASE_URL
           valueFrom:
             configMapKeyRef:
@@ -169,6 +174,11 @@ spec:
             secretKeyRef:
               name: healthcare-ai-secrets
               key: OPENAI_API_KEY
+        - name: INTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: healthcare-ai-secrets
+              key: INTERNAL_SERVICE_TOKEN
         - name: FHIR_BASE_URL
           valueFrom:
             configMapKeyRef:
@@ -291,6 +301,11 @@ spec:
             secretKeyRef:
               name: healthcare-ai-secrets
               key: OPENAI_API_KEY
+        - name: INTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: healthcare-ai-secrets
+              key: INTERNAL_SERVICE_TOKEN
         - name: FHIR_BASE_URL
           valueFrom:
             configMapKeyRef:
@@ -415,6 +430,11 @@ spec:
               name: healthcare-ai-secrets
               key: FHIR_CLIENT_SECRET
               optional: true
+        - name: INTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: healthcare-ai-secrets
+              key: INTERNAL_SERVICE_TOKEN
         resources:
           requests:
             memory: "256Mi"

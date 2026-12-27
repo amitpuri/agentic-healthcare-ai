@@ -8,6 +8,7 @@ import json
 import logging
 from typing import Dict, List, Any, Optional
 from datetime import datetime, timedelta
+from xml.sax.saxutils import escape
 import aiohttp
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ class FHIRMCPClient:
         network_protocol = os.getenv('NETWORK_PROTOCOL', 'http')
         default_mcp_url = f"{network_protocol}://{network_host}:8004"
         
-        self.mcp_url = mcp_url or os.getenv('REACT_APP_FHIR_MCP_URL', default_mcp_url)
+        self.mcp_url = mcp_url or os.getenv('FHIR_MCP_URL') or os.getenv('REACT_APP_FHIR_MCP_URL', default_mcp_url)
         self.tool_use = tool_use
         self.session = None
         self.request_id = 1
@@ -103,6 +104,18 @@ class FHIRMCPClient:
         """Get vital signs analysis"""
         return await self.call_mcp_tool("get_vital_signs_analysis", {"patient_id": patient_id, "days": days})
     
+    async def read_fhir_resource(
+        self,
+        resource_type: str,
+        resource_id: str,
+        response_format: str = "fhir",
+    ) -> Dict[str, Any]:
+        """Read a single FHIR resource by type and ID."""
+        return await self.call_mcp_tool(
+            "read",
+            {"type": resource_type, "id": resource_id, "format": response_format},
+        )
+
     async def search_fhir_resources(
         self,
         resource_type: str,
@@ -240,8 +253,13 @@ class PatientAssessmentReport:
             patient_id = patient_data.get("patient", {}).get("id", "unknown")
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             output_filename = f"assessment_report_{patient_id}_{timestamp}.pdf"
+        else:
+            output_filename = os.path.basename(output_filename) or "assessment_report.pdf"
         
-        file_path = self.output_dir / output_filename
+        file_path = (self.output_dir / output_filename).resolve()
+        output_root = self.output_dir.resolve()
+        if file_path.parent != output_root:
+            raise ValueError("Invalid output filename")
         
         # Create PDF document
         doc = SimpleDocTemplate(str(file_path), pagesize=A4, topMargin=0.5*inch)
@@ -296,7 +314,7 @@ class PatientAssessmentReport:
             if "recommendations" in assessment_data:
                 story.append(Paragraph("<b>Clinical Recommendations:</b>", self.styles['ReportBody']))
                 for idx, rec in enumerate(assessment_data["recommendations"], 1):
-                    story.append(Paragraph(f"{idx}. {rec}", self.styles['ReportBody']))
+                    story.append(Paragraph(f"{idx}. {escape(str(rec))}", self.styles['ReportBody']))
                 story.append(Spacer(1, 10))
             
             # Care Plan
@@ -332,34 +350,33 @@ class PatientAssessmentReport:
         patient_id = patient.get("id", "")
         
         return f"""
-        <b>Name:</b> {name}<br/>
-        <b>Patient ID:</b> {patient_id}<br/>
-        <b>Date of Birth:</b> {birth_date}<br/>
-        <b>Gender:</b> {gender.capitalize() if gender else ""}<br/>
+        <b>Name:</b> {escape(str(name))}<br/>
+        <b>Patient ID:</b> {escape(str(patient_id))}<br/>
+        <b>Date of Birth:</b> {escape(str(birth_date))}<br/>
+        <b>Gender:</b> {escape(str(gender.capitalize() if gender else ""))}<br/>
         """
     
+    @staticmethod
+    def _unwrap_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
+        if isinstance(entry, dict) and isinstance(entry.get("resource"), dict):
+            return entry["resource"]
+        return entry if isinstance(entry, dict) else {}
+
     def _create_conditions_table(self, conditions: List[Dict[str, Any]]) -> Table:
         """Create conditions table for PDF"""
         data = [['Condition', 'Status', 'Clinical Status']]
         
-        for condition in conditions[:10]:  # Limit to 10 conditions
+        for raw_condition in conditions[:10]:  # Limit to 10 conditions
+            condition = self._unwrap_entry(raw_condition)
             if not condition:
                 continue
                 
             # Extract condition name
-            condition_name = ""
-            if condition.get("code", {}).get("coding"):
-                coding = condition["code"]["coding"][0]
-                condition_name = coding.get("display") or coding.get("code", "")
+            condition_name = _concept_display(condition.get("code"))
             
             # Extract status
-            verification_status = ""
-            if condition.get("verificationStatus", {}).get("coding"):
-                verification_status = condition["verificationStatus"]["coding"][0].get("code", "")
-            
-            clinical_status = ""
-            if condition.get("clinicalStatus", {}).get("coding"):
-                clinical_status = condition["clinicalStatus"]["coding"][0].get("code", "")
+            verification_status = _concept_display(condition.get("verificationStatus"))
+            clinical_status = _concept_display(condition.get("clinicalStatus"))
             
             data.append([condition_name, verification_status, clinical_status])
         
@@ -381,15 +398,13 @@ class PatientAssessmentReport:
         """Create medications table for PDF"""
         data = [['Medication', 'Status', 'Dosage']]
         
-        for med in medications[:10]:  # Limit to 10 medications
+        for raw_med in medications[:10]:  # Limit to 10 medications
+            med = self._unwrap_entry(raw_med)
             if not med:
                 continue
                 
             # Extract medication name
-            med_name = ""
-            if med.get("medicationCodeableConcept", {}).get("coding"):
-                coding = med["medicationCodeableConcept"]["coding"][0]
-                med_name = coding.get("display") or coding.get("code", "")
+            med_name = _concept_display(med.get("medicationCodeableConcept"))
             
             status = med.get("status", "")
             
@@ -418,15 +433,13 @@ class PatientAssessmentReport:
         """Create vital signs table for PDF"""
         data = [['Vital Sign', 'Value', 'Unit', 'Date']]
         
-        for vital in vitals[:10]:  # Limit to 10 vitals
+        for raw_vital in vitals[:10]:  # Limit to 10 vitals
+            vital = self._unwrap_entry(raw_vital)
             if not vital:
                 continue
                 
             # Extract vital sign name
-            vital_name = ""
-            if vital.get("code", {}).get("coding"):
-                coding = vital["code"]["coding"][0]
-                vital_name = coding.get("display") or coding.get("code", "")
+            vital_name = _concept_display(vital.get("code"))
             
             # Extract value and unit
             value = ""
@@ -463,7 +476,10 @@ class PatientAssessmentReport:
             if isinstance(risk_data, dict):
                 risk_level = risk_data.get("risk_level", "")
                 score = risk_data.get("score", "")
-                risk_text += f"<b>{risk_type.replace('_', ' ').title()}:</b> {risk_level.capitalize() if risk_level else ''} (Score: {score})<br/>"
+                title = escape(str(risk_type.replace('_', ' ').title()))
+                level_str = escape(str(risk_level.capitalize() if risk_level else ''))
+                score_str = escape(str(score))
+                risk_text += f"<b>{title}:</b> {level_str} (Score: {score_str})<br/>"
         
         return risk_text
     
@@ -474,19 +490,19 @@ class PatientAssessmentReport:
         if care_plan.get("goals"):
             plan_text += "<b>Goals:</b><br/>"
             for goal in care_plan["goals"]:
-                plan_text += f"• {goal}<br/>"
+                plan_text += f"• {escape(str(goal))}<br/>"
             plan_text += "<br/>"
         
         if care_plan.get("interventions"):
             plan_text += "<b>Interventions:</b><br/>"
             for intervention in care_plan["interventions"]:
-                plan_text += f"• {intervention}<br/>"
+                plan_text += f"• {escape(str(intervention))}<br/>"
             plan_text += "<br/>"
         
         if care_plan.get("monitoring"):
             plan_text += "<b>Monitoring:</b><br/>"
             for monitor in care_plan["monitoring"]:
-                plan_text += f"• {monitor}<br/>"
+                plan_text += f"• {escape(str(monitor))}<br/>"
         
         return plan_text
 
@@ -578,9 +594,23 @@ class FHIRToolsForAgents:
         """Generate PDF assessment report"""
         try:
             async with self.mcp_client as client:
-                # Get comprehensive patient data
-                patient_data = await client.get_patient_comprehensive_data(patient_id)
-                
+                # Fetch real structured FHIR resources rather than the plain-text MCP summary.
+                patient_res, conditions_bundle, meds_bundle, obs_bundle = await asyncio.gather(
+                    client.read_fhir_resource("Patient", patient_id, response_format="fhir"),
+                    client.search_fhir_resources("Condition", {"patient": f"Patient/{patient_id}"}, response_format="fhir"),
+                    client.search_fhir_resources("MedicationRequest", {"patient": f"Patient/{patient_id}"}, response_format="fhir"),
+                    client.search_fhir_resources("Observation", {"patient": f"Patient/{patient_id}", "_count": "25"}, response_format="fhir"),
+                    return_exceptions=True,
+                )
+
+                patient_dict = patient_res if isinstance(patient_res, dict) and patient_res.get("resourceType") == "Patient" else {"id": patient_id}
+                patient_data = {
+                    "patient": patient_dict,
+                    "conditions": conditions_bundle if isinstance(conditions_bundle, dict) else {"entry": []},
+                    "medications": meds_bundle if isinstance(meds_bundle, dict) else {"entry": []},
+                    "vital_signs": obs_bundle if isinstance(obs_bundle, dict) else {"entry": []},
+                }
+
                 # Generate PDF report
                 pdf_path = await self.pdf_generator.generate_comprehensive_assessment(
                     patient_data, assessment_data or {}, filename

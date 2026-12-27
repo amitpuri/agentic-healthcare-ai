@@ -23,12 +23,12 @@ data:
   CREWAI_API_URL: "http://localhost:30000"
   AUTOGEN_API_URL: "http://localhost:30001"
   
-  # Internal Service URLs (Container DNS)
-  FHIR_MCP_INTERNAL_URL: "http://fhir-mcp-service:8004"
-  FHIR_PROXY_INTERNAL_URL: "http://fhir-proxy-service:8003"
-  AGENT_BACKEND_INTERNAL_URL: "http://agent-backend-service:8002"
-  CREWAI_INTERNAL_URL: "http://crewai-service:8000"
-  AUTOGEN_INTERNAL_URL: "http://autogen-service:8001"
+  # Internal Service URLs (Container DNS matching Service metadata.name)
+  FHIR_MCP_INTERNAL_URL: "http://fhir-mcp-server:8004"
+  FHIR_PROXY_INTERNAL_URL: "http://fhir-proxy:8003"
+  AGENT_BACKEND_INTERNAL_URL: "http://agent-backend:8002"
+  CREWAI_INTERNAL_URL: "http://crewai-healthcare-agent:8000"
+  AUTOGEN_INTERNAL_URL: "http://autogen-healthcare-agent:8001"
   
   # FHIR Configuration
   FHIR_BASE_URL: "https://r4.smarthealthit.org"
@@ -48,8 +48,8 @@ data:
   NODE_ENV: "production"
   
   # Legacy Service URLs (for backward compatibility)
-  CREWAI_SERVICE_URL: "http://crewai-service:8000"
-  AUTOGEN_SERVICE_URL: "http://autogen-service:8001"
+  CREWAI_SERVICE_URL: "http://crewai-healthcare-agent:8000"
+  AUTOGEN_SERVICE_URL: "http://autogen-healthcare-agent:8001"
   
 ---
 apiVersion: v1
@@ -76,11 +76,11 @@ data:
 
       - job_name: 'healthcare-agents'
         static_configs:
-          - targets: ['crewai-service:8000', 'autogen-service:8001', 'agent-backend-service:8002']
+          - targets: ['crewai-healthcare-agent:8000', 'autogen-healthcare-agent:8001', 'agent-backend:8002']
           
       - job_name: 'healthcare-services'
         static_configs:
-          - targets: ['fhir-mcp-service:8004', 'fhir-proxy-service:8003']
+          - targets: ['fhir-mcp-server:8004', 'fhir-proxy:8003']
           
       - job_name: 'healthcare-ui'
         static_configs:

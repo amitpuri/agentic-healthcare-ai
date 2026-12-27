@@ -23,6 +23,12 @@ COPY agent_backend/. .
 # Set Python path
 ENV PYTHONPATH=/app:/app/shared
 
+# Run as non-root user
+RUN groupadd -r appuser && useradd -r -g appuser appuser && \
+    mkdir -p /app/logs /app/data /app/reports && \
+    chown -R appuser:appuser /app
+USER appuser
+
 # Expose port
 EXPOSE 8002
 

@@ -63,6 +63,11 @@ spec:
               name: healthcare-ai-secrets
               key: FHIR_CLIENT_SECRET
               optional: true
+        - name: INTERNAL_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: healthcare-ai-secrets
+              key: INTERNAL_SERVICE_TOKEN
         resources:
           requests:
             memory: "256Mi"

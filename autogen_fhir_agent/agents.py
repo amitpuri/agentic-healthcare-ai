@@ -631,13 +631,23 @@ class HealthcareFunctionRegistry:
 class HealthcareAutogenSystem:
     """Multi-agent system for healthcare using Autogen"""
 
-    def __init__(self, openai_api_key: str, fhir_config: FHIRConfig, mcp_url: str = None):
+    def __init__(
+        self,
+        openai_api_key: str,
+        fhir_config: FHIRConfig,
+        mcp_url: str = None,
+        model: str = "gpt-4",
+        temperature: float = 0.1,
+    ):
         """Initialize the healthcare agent system"""
         self.fhir_client = FHIRClient(fhir_config)
         self.function_registry = HealthcareFunctionRegistry(self.fhir_client, mcp_url)
         self.chart_retriever = PatientChartRetriever()
         self.mcp_url = mcp_url
-        self.config_list = [{"model": "gpt-4", "api_key": openai_api_key}]
+        self.model = model or "gpt-4"
+        self.temperature = 0.1 if temperature is None else temperature
+        self.config_list = [{"model": self.model, "api_key": openai_api_key}]
+        self.llm_config = {"config_list": self.config_list, "temperature": self.temperature}
 
         self.primary_care_agent = None
         self.cardiologist_agent = None
@@ -674,7 +684,7 @@ class HealthcareAutogenSystem:
             Always consider the patient's complete medical history, current medications, and 
             psychosocial factors when making recommendations. Use clinical guidelines and 
             evidence-based medicine in your assessments.""",
-            llm_config={"config_list": self.config_list},
+            llm_config=self.llm_config,
             function_map={
                 "get_patient_data": self.function_registry.get_patient_data,
                 "get_patient_comprehensive_assessment": self.function_registry.get_patient_comprehensive_assessment,
@@ -699,7 +709,7 @@ class HealthcareAutogenSystem:
             
             Focus on evidence-based cardiovascular care, risk factor modification, and 
             appropriate use of cardiac interventions. Consider ACC/AHA guidelines in your recommendations.""",
-            llm_config={"config_list": self.config_list},
+            llm_config=self.llm_config,
             function_map={
                 "get_patient_data": self.function_registry.get_patient_data,
                 "calculate_risk_scores": self.function_registry.calculate_risk_scores
@@ -719,7 +729,7 @@ class HealthcareAutogenSystem:
             
             Always prioritize patient safety, consider renal/hepatic function in dosing, 
             and provide cost-effective therapeutic alternatives when appropriate.""",
-            llm_config={"config_list": self.config_list},
+            llm_config=self.llm_config,
             function_map={
                 "get_patient_data": self.function_registry.get_patient_data,
                 "get_patient_comprehensive_assessment": self.function_registry.get_patient_comprehensive_assessment,
@@ -742,7 +752,7 @@ class HealthcareAutogenSystem:
             
             Focus on ensuring patients understand their care plans, have appropriate follow-up 
             scheduled, and can access necessary resources for optimal health outcomes.""",
-            llm_config={"config_list": self.config_list},
+            llm_config=self.llm_config,
             function_map={
                 "get_patient_data": self.function_registry.get_patient_data,
                 "generate_care_plan": self.function_registry.generate_care_plan
@@ -762,7 +772,7 @@ class HealthcareAutogenSystem:
             
             Prioritize life-threatening conditions, use systematic approaches like ABCDE assessment, 
             and ensure appropriate disposition and follow-up care.""",
-            llm_config={"config_list": self.config_list},
+            llm_config=self.llm_config,
             function_map={
                 "get_patient_data": self.function_registry.get_patient_data,
                 "calculate_risk_scores": self.function_registry.calculate_risk_scores
@@ -833,19 +843,27 @@ class HealthcareAutogenSystem:
             max_round=15
         )
 
-    async def execute_scenario(self, scenario_type: str, patient_id: str, task_description: str) -> Dict[str, Any]:
+    async def execute_scenario(
+        self,
+        scenario_type: str,
+        patient_id: str,
+        task_description: str = "",
+        chief_complaint: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Execute a scenario based on its type.
         This centralizes the logic for running different kinds of assessments.
         """
         if scenario_type == "comprehensive_assessment":
-            return await self.run_comprehensive_assessment(patient_id, task_description)
+            complaint = chief_complaint if chief_complaint is not None else (task_description or None)
+            return await self.run_comprehensive_assessment(patient_id, complaint)
         elif scenario_type == "emergency_assessment":
-            # Extract chief complaint from task description for emergency
-            chief_complaint = "Emergency assessment"
-            if "chief complaint" in task_description.lower():
-                chief_complaint = task_description.split("Chief complaint:")[1].split(".")[0].strip()
-            return await self.run_emergency_assessment(patient_id, chief_complaint)
+            resolved_complaint = chief_complaint
+            if not resolved_complaint:
+                resolved_complaint = "Emergency assessment"
+                if "chief complaint" in task_description.lower():
+                    resolved_complaint = task_description.split("Chief complaint:")[1].split(".")[0].strip()
+            return await self.run_emergency_assessment(patient_id, resolved_complaint)
         elif scenario_type == "medication_reconciliation":
             return await self.run_medication_reconciliation(patient_id)
         else:
@@ -898,7 +916,7 @@ class HealthcareAutogenSystem:
     async def run_comprehensive_assessment(self, patient_id: str, chief_complaint: str = None) -> Dict[str, Any]:
         """Run a comprehensive patient assessment scenario"""
         groupchat = self.create_comprehensive_assessment_chat(patient_id)
-        manager = GroupChatManager(groupchat=groupchat, llm_config={"config_list": self.config_list})
+        manager = GroupChatManager(groupchat=groupchat, llm_config=self.llm_config)
 
         chart_text, chart = await self._ground(patient_id)
 
@@ -941,7 +959,7 @@ Please provide your assessments and recommendations, citing only chart-documente
             f"Grounding chart supplied to the agents: {self._describe_grounding(chart)}."
         )
 
-        history = self._run_chat(manager, seed_prompt, description)
+        history = await asyncio.to_thread(self._run_chat, manager, seed_prompt, description)
 
         return {
             "patient_id": patient_id,
@@ -958,7 +976,7 @@ Please provide your assessments and recommendations, citing only chart-documente
         """Run emergency assessment using multi-agent conversation"""
 
         group_chat = self.create_emergency_assessment_chat(patient_id, chief_complaint)
-        manager = GroupChatManager(groupchat=group_chat, llm_config={"config_list": self.config_list})
+        manager = GroupChatManager(groupchat=group_chat, llm_config=self.llm_config)
 
         chart_text, chart = await self._ground(patient_id)
 
@@ -988,7 +1006,7 @@ Time is critical - provide rapid, focused assessments using only chart-documente
             f"Grounding chart supplied to the agents: {self._describe_grounding(chart)}."
         )
 
-        history = self._run_chat(manager, seed_prompt, description)
+        history = await asyncio.to_thread(self._run_chat, manager, seed_prompt, description)
 
         return {
             "patient_id": patient_id,
@@ -1005,7 +1023,7 @@ Time is critical - provide rapid, focused assessments using only chart-documente
         """Run medication reconciliation using multi-agent conversation"""
 
         group_chat = self.create_medication_review_chat(patient_id)
-        manager = GroupChatManager(groupchat=group_chat, llm_config={"config_list": self.config_list})
+        manager = GroupChatManager(groupchat=group_chat, llm_config=self.llm_config)
 
         chart_text, chart = await self._ground(patient_id)
 
@@ -1030,7 +1048,7 @@ Focus on medication safety and optimization, citing only chart-documented values
             f"Grounding chart supplied to the agents: {self._describe_grounding(chart)}."
         )
 
-        history = self._run_chat(manager, seed_prompt, description)
+        history = await asyncio.to_thread(self._run_chat, manager, seed_prompt, description)
 
         return {
             "patient_id": patient_id,

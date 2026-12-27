@@ -1,8 +1,17 @@
+import os
 import requests
 import json
 from typing import Dict, Any
 import re
 from html import unescape
+
+
+def _headers() -> Dict[str, str]:
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    token = os.getenv("INTERNAL_SERVICE_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 def format_html_content(html_content: str) -> str:
     """Convert HTML content to a more readable format"""
@@ -184,7 +193,7 @@ payload = {
         "arguments": {}
     }
 }
-response = requests.post("http://localhost:8004/rpc", json=payload)
+response = requests.post("http://localhost:8004/", json=payload, headers=_headers())
 print_response("Get Server Capabilities", response)
 wait_for_user()
 
@@ -201,7 +210,7 @@ payload = {
         }
     }
 }
-response = requests.post("http://localhost:8004/rpc", json=payload)
+response = requests.post("http://localhost:8004/", json=payload, headers=_headers())
 print_response("Search for Patients named 'John'", response)
 wait_for_user()
 
@@ -227,7 +236,7 @@ while True:
             }
         }
     }
-    response = requests.post("http://localhost:8004/rpc", json=payload)
+    response = requests.post("http://localhost:8004/", json=payload, headers=_headers())
     print_response(f"Read Patient by ID ({selected_patient_id})", response)
     
     print("🔄 Ready for next patient selection...\n")

@@ -32,11 +32,8 @@ class PDFService {
   private baseUrl: string;
 
   constructor() {
-    // Get network configuration for dynamic URL generation
-    const networkHost = process.env.REACT_APP_NETWORK_HOST || 'localhost';
-    const networkProtocol = process.env.REACT_APP_NETWORK_PROTOCOL || 'http';
-    
-    this.baseUrl = process.env.REACT_APP_AUTOGEN_API_URL || `${networkProtocol}://${networkHost}:8001`;
+    // Route report downloads through the nginx /api/ proxy so internal service auth is handled server-side.
+    this.baseUrl = process.env.REACT_APP_AGENT_BACKEND_URL || '/api';
   }
 
   /**
@@ -177,14 +174,12 @@ class PDFService {
    * Convert server file path to downloadable URL
    */
   private convertPathToUrl(filePath: string): string {
-    // Convert server file path to accessible URL
     if (filePath.startsWith('http')) {
       return filePath;
     }
-    
-    // Assume files are served from a static endpoint
-    const filename = filePath.split('/').pop() || filePath;
-    return `${this.baseUrl}/static/reports/${filename}`;
+    const filename = filePath.split(/[/\\]/).pop() || filePath;
+    const prefix = this.baseUrl.replace(/\/$/, '');
+    return `${prefix}/reports/${encodeURIComponent(filename)}`;
   }
 
   /**

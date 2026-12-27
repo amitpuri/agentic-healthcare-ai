@@ -181,11 +181,18 @@ class RealAgentService {
       scenario.status = 'completed';
       scenario.endTime = new Date().toISOString();
       scenario.communications = result.communications || [];
-      scenario.summary = result.summary;
+      scenario.summary =
+        typeof result.summary === 'string'
+          ? result.summary
+          : result.summary
+          ? JSON.stringify(result.summary)
+          : typeof result.result === 'string'
+          ? result.result
+          : undefined;
       
       // Update agent details
       scenario.agents.forEach(agent => {
-        const agentResult = result.agent_results?.find((r: any) => r.agent_id === agent.agentId);
+        const agentResult = result.agent_results?.find((r: any) => r.agent_id === agent.agentId || r.agent_id === agent.agentName);
         if (agentResult) {
           agent.status = 'completed';
           agent.endTime = new Date().toISOString();
@@ -193,13 +200,16 @@ class RealAgentService {
           agent.recommendations = agentResult.recommendations;
           agent.confidence = agentResult.confidence;
           agent.communicationIds = agentResult.communication_ids || [];
+        } else if (scenario.summary) {
+          agent.status = 'completed';
+          agent.endTime = new Date().toISOString();
         }
       });
 
       // Calculate totals
-      scenario.totalCost = scenario.communications.reduce((sum, comm) => sum + comm.costEstimate, 0);
-      scenario.totalTokens = scenario.communications.reduce((sum, comm) => sum + comm.totalTokens, 0);
-      scenario.totalDuration = scenario.communications.reduce((sum, comm) => sum + comm.responseTimeMs, 0);
+      scenario.totalCost = scenario.communications.reduce((sum, comm) => sum + (comm.costEstimate || 0), 0);
+      scenario.totalTokens = scenario.communications.reduce((sum, comm) => sum + (comm.totalTokens || 0), 0);
+      scenario.totalDuration = scenario.communications.reduce((sum, comm) => sum + (comm.responseTimeMs || 0), 0);
 
       return scenario;
 

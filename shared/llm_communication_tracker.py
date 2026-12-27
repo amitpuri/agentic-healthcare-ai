@@ -454,7 +454,15 @@ class AutoGenLLMWrapper:
     def __init__(self, tracker: LLMCommunicationTracker):
         self.tracker = tracker
 
-    def wrap_agent(self, agent, agent_id: str, agent_name: str, specialty: str):
+    def wrap_agent(
+        self,
+        agent,
+        agent_id: str,
+        agent_name: str,
+        specialty: str,
+        patient_id: Optional[str] = None,
+        scenario_type: str = "assessment",
+    ):
         """Wraps an AutoGen agent's generate_reply method for tracking"""
         original_generate_reply = agent.generate_reply
 
@@ -480,18 +488,20 @@ class AutoGenLLMWrapper:
                 framework=AgentFramework.AUTOGEN,
                 provider=LLMProvider.OPENAI,  # Assuming OpenAI
                 model=model,
+                patient_id=patient_id,
+                scenario_type=scenario_type,
                 system_prompt=agent.system_message
             )
 
             # Log existing messages
             if messages:
-                print("--- Messages sent to OpenAI ---")
-                print(json.dumps(messages, indent=2))
                 for msg in messages:
+                    content = str(msg.get("content", ""))
                     self.tracker.add_message(
-                        comm_id, 
-                        role=msg.get("role"), 
-                        content=str(msg.get("content"))
+                        comm_id,
+                        role=msg.get("role") or "user",
+                        content=content,
+                        tokens=self._estimate_tokens(content),
                     )
 
             start_time = time.time()
@@ -512,7 +522,8 @@ class AutoGenLLMWrapper:
                 self.tracker.add_message(
                     comm_id,
                     role="assistant",
-                    content=response_content
+                    content=response_content,
+                    tokens=self._estimate_tokens(response_content),
                 )
 
                 self.tracker.complete_communication(
