@@ -238,7 +238,7 @@ jobs:
     
     - name: Build and push Docker image - UI
       if: matrix.component == 'ui'
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: ./ui/Dockerfile
@@ -250,7 +250,7 @@ jobs:
     
     - name: Build and push Docker image - CrewAI
       if: matrix.component == 'crewai-healthcare-agent'
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: ./crewai_fhir_agent/Dockerfile
@@ -262,7 +262,7 @@ jobs:
     
     - name: Build and push Docker image - Autogen
       if: matrix.component == 'autogen-healthcare-agent'
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: ./autogen_fhir_agent/Dockerfile
@@ -274,7 +274,7 @@ jobs:
 
     - name: Build and push Docker image - Agent Backend
       if: matrix.component == 'agent-backend'
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: ./agent_backend/Dockerfile
@@ -286,7 +286,7 @@ jobs:
 
     - name: Build and push Docker image - FHIR MCP Server
       if: matrix.component == 'fhir-mcp-server'
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: ./fhir_mcp_server/Dockerfile
@@ -298,7 +298,7 @@ jobs:
 
     - name: Build and push Docker image - FHIR Proxy
       if: matrix.component == 'fhir-proxy'
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: ./fhir_proxy/Dockerfile
